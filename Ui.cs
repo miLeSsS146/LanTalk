@@ -238,7 +238,14 @@ public class MainForm : Form {
     readonly Panel bottom = new Panel();
     readonly CardPanel card = new CardPanel();
     readonly RButton perm = new RButton("", "\uE72E"), set = new RButton("", "\uE713"), bo = new RButton("", "\uE838"), bf = new RButton("", "\uE723"), bd = new RButton("", "\uE8B7"), send = RButton.Primary("");
-    readonly ToolTip tips = new ToolTip();
+    readonly ToolTip tips = new ToolTip(), rowTip = new ToolTip();
+    readonly Panel side = new Panel();
+    readonly SideGrip grip = new SideGrip();
+    readonly RButton fold = new RButton("", "\uE8A0");
+    bool folded;
+    int sideWant, tipRow = -1; // width the person chose, at 100 %
+    string tipText = "";
+    const int SideUsual = 236, SideMin = 200, SideWidest = 360, SideFoldAt = 140, SideNarrow = 72;
     readonly ControlWatch watch;
     readonly ControlBar bar;
     readonly PillForm pill;
@@ -261,9 +268,24 @@ public class MainForm : Form {
         ClientSize = new Size(Theme.S(900), Theme.S(620)); MinimumSize = new Size(Theme.S(620), Theme.S(420));
         StartPosition = FormStartPosition.CenterScreen;
 
-        Panel side = new Panel(); side.Dock = DockStyle.Left; side.Width = Theme.S(236); side.BackColor = Theme.Side; side.Padding = new Padding(0, 0, 1, 0);
-        side.Paint += delegate (object s, PaintEventArgs e) { using (Pen p = new Pen(Theme.Line)) e.Graphics.DrawLine(p, side.Width - 1, 0, side.Width - 1, side.Height); };
+        side.Dock = DockStyle.Left; side.BackColor = Theme.Side;
+        sideWant = n.Cfg.SideWidth > 0 ? n.Cfg.SideWidth : SideUsual; folded = n.Cfg.SideFolded;
+        grip.Dock = DockStyle.Right; grip.LineY = Theme.S(68) - 1;
+        grip.Dragged += SideDragTo;
+        grip.Released += SaveSide;
+        grip.Reset += ResetSide;
         brand.Dock = DockStyle.Top; brand.Height = Theme.S(68);
+        fold.Hover = Theme.SideSel; fold.ForeColor = Theme.Soft; fold.Click += delegate { ToggleSide(); };
+        brand.Controls.Add(fold);
+        brand.Layout += delegate {
+            int b = Theme.S(folded ? 40 : 32);
+            fold.Size = new Size(b, b);
+            fold.Location = folded ? new Point((brand.Width - b) / 2, (brand.Height - b) / 2) : new Point(brand.Width - b - Theme.S(8), (brand.Height - b) / 2);
+            brand.Reserve = brand.Width - fold.Left + Theme.S(6);
+        };
+        rowTip.OwnerDraw = true; rowTip.UseAnimation = rowTip.UseFading = false;
+        rowTip.Popup += delegate (object s, PopupEventArgs e) { e.ToolTipSize = RowTipSize(tipText); };
+        rowTip.Draw += DrawRowTip;
         list.Dock = DockStyle.Fill; list.BorderStyle = BorderStyle.None; list.BackColor = Theme.Side; list.DrawMode = DrawMode.OwnerDrawVariable; list.ItemHeight = RowHeight; list.IntegralHeight = false;
         list.DrawItem += DrawConv;
         list.MeasureItem += delegate (object s, MeasureItemEventArgs e) { e.ItemHeight = RowHeight + (e.Index >= 0 && ((Conv)list.Items[e.Index]).Caption != null ? CaptionHeight : 0); };
@@ -273,7 +295,9 @@ public class MainForm : Form {
         Panel foot = new Panel(); foot.Dock = DockStyle.Bottom; foot.Height = Theme.S(58); foot.BackColor = Theme.Side; foot.Padding = new Padding(Theme.S(10), Theme.S(8), Theme.S(10), Theme.S(12));
         set.Dock = DockStyle.Fill; set.LeftAlign = true; set.Click += delegate { OpenSettings(); };
         foot.Controls.Add(set);
-        side.Controls.Add(list); side.Controls.Add(brand); side.Controls.Add(foot);
+        side.Controls.Add(list); side.Controls.Add(brand); side.Controls.Add(foot); side.Controls.Add(grip);
+        list.MouseMove += delegate (object s, MouseEventArgs e) { RowTipAt(e.Location); };
+        list.MouseLeave += delegate { HideRowTip(); };
 
         title.Dock = DockStyle.Top; title.Height = Theme.S(68);
         bo.Hover = Theme.Side;
@@ -307,6 +331,7 @@ public class MainForm : Form {
         bar.Dock = DockStyle.Top; bar.Visible = false;
         bar.Pressed += PressControl; pill.Pressed += PressControl;
         Controls.Add(view); Controls.Add(bottom); Controls.Add(bar); Controls.Add(title); Controls.Add(side);
+        Resize += delegate { if (!folded && side.Width != Math.Max(Theme.S(SideMin), Math.Min(SideMost(), Theme.S(sideWant)))) ApplySide(); }; // narrower while the window is small
 
         foreach (Control c in new Control[] { this, view, input, list }) {
             c.AllowDrop = true;
@@ -368,13 +393,14 @@ public class MainForm : Form {
     // Everything that keeps its text; the rest is written when drawn or opened.
     void ApplyTexts() {
         list.AccessibleName = Lang.T("会话列表", "Conversations");
-        set.Text = Lang.T("设置", "Settings"); bo.Text = Lang.T("打开接收目录", "Received files"); perm.Text = Lang.T("控制权限", "Control access");
+        bo.Text = Lang.T("打开接收目录", "Received files"); perm.Text = Lang.T("控制权限", "Control access");
         bf.Text = Lang.T("文件", "File"); bd.Text = Lang.T("文件夹", "Folder");
         foreach (RButton b in new RButton[] { bo, perm, bf, bd }) b.Size = new Size(b.FitWidth, Theme.S(34));
         bf.AccessibleName = Lang.T("发文件", "Send a file"); bd.AccessibleName = Lang.T("发文件夹", "Send a folder"); send.AccessibleName = Lang.T("发送", "Send");
         tips.SetToolTip(send, Lang.T("发送（回车）", "Send (Enter)")); tips.SetToolTip(bf, Lang.T("发文件，也可以拖进窗口", "Send a file, or drop it on the window")); tips.SetToolTip(bd, Lang.T("发文件夹，也可以拖进窗口", "Send a folder, or drop it on the window"));
         input.AccessibleName = Lang.T("输入消息，回车发送，Shift+回车换行", "Message. Enter sends, Shift+Enter starts a new line");
         tray.ContextMenuStrip.Items[1].Text = Lang.T("打开", "Open"); tray.ContextMenuStrip.Items[2].Text = Lang.T("退出", "Quit");
+        ApplySide();
         title.PerformLayout(); card.PerformLayout(); view.Invalidate();
     }
     protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Theme.Chrome(this, Theme.Side); }
@@ -452,6 +478,74 @@ public class MainForm : Form {
             });
         });
     }
+    // ---- side bar: width, folding, names in a tip while folded ----
+    int SideMost() { return Math.Max(Theme.S(SideMin), Math.Min(Theme.S(SideWidest), ClientSize.Width - Theme.S(400))); } // leave room for the chat
+    void ApplySide() {
+        int w = folded ? Theme.S(SideNarrow) : Math.Max(Theme.S(SideMin), Math.Min(SideMost(), Theme.S(sideWant)));
+        if (side.Width != w) side.Width = w;
+        brand.Folded = folded; brand.PerformLayout(); brand.Invalidate();
+        fold.Icon = folded ? "\uE89F" : "\uE8A0"; // these pane glyphs are drawn for a pane on the right
+        fold.AccessibleName = folded ? Lang.T("展开侧栏 (Ctrl+B)", "Show the side bar (Ctrl+B)") : Lang.T("收起侧栏 (Ctrl+B)", "Hide the side bar (Ctrl+B)");
+        tips.SetToolTip(fold, fold.AccessibleName);
+        set.Text = folded ? "" : Lang.T("设置", "Settings"); set.LeftAlign = !folded; set.AccessibleName = Lang.T("设置", "Settings");
+        tips.SetToolTip(set, folded ? set.AccessibleName : null);
+        list.Invalidate(); grip.Invalidate(); set.Invalidate(); fold.Invalidate();
+    }
+    void SaveSide() {
+        lock (node.L) { node.Cfg.SideWidth = sideWant; node.Cfg.SideFolded = folded; }
+        try { node.SaveConfig(); } catch (IOException) { } catch (UnauthorizedAccessException) { } // only a preference
+    }
+    void SideDragTo(int x) {
+        bool f = x < Theme.S(SideFoldAt);
+        if (!f) sideWant = Theme.Unscale(Math.Max(Theme.S(SideMin), Math.Min(SideMost(), x)));
+        if (f != folded) { folded = f; HideRowTip(); }
+        ApplySide();
+    }
+    public void ToggleSide() { folded = !folded; HideRowTip(); ApplySide(); SaveSide(); }
+    public void DragSide(int x) { SideDragTo(x); SaveSide(); } // what dragging the edge to x in the window does
+    public void ResetSide() { folded = false; sideWant = SideUsual; ApplySide(); SaveSide(); }
+    public bool SideFolded { get { return folded; } }
+    public int SideWidthNow { get { return side.Width; } }
+    string StatusOf(Conv c, Grant grant, bool acting) {
+        if (acting) return Lang.T("正在控制本机", "Controlling this PC");
+        if (grant != null && Lang.En && c.Online) return char.ToUpperInvariant(CapLook.Of(grant)[0]) + CapLook.Of(grant).Substring(1);
+        return (c.Online ? Lang.T("在线", "Online") : Lang.T("离线", "Offline")) + (grant == null ? "" : " · " + CapLook.Of(grant));
+    }
+    void RowTipAt(Point p) {
+        int i = folded && !grip.Dragging ? list.IndexFromPoint(p) : -1;
+        if (i >= list.Items.Count || list.Dead != null && list.Dead(p)) i = -1;
+        if (i == tipRow) return;
+        HideRowTip();
+        if (i < 0) return;
+        Conv c = (Conv)list.Items[i];
+        bool group = Node.IsGroup(c.Id), acting = !group && watch.State == ControlWatch.Kind.Active && watch.Includes(c.Id);
+        tipRow = i; tipText = c.Title + (group ? "" : "\n" + StatusOf(c, node.GrantFor(c.Id), acting));
+        Rectangle r = list.GetItemRectangle(i);
+        int top = r.Top + (c.Caption != null ? CaptionHeight : 0), h = RowTipSize(tipText).Height;
+        rowTip.Show(tipText, list, list.Width + Theme.S(8), top + (RowHeight - h) / 2);
+    }
+    void HideRowTip() { if (tipRow < 0) return; tipRow = -1; rowTip.Hide(list); }
+    Size RowTipSize(string t) {
+        string[] p = t.Split('\n');
+        Size big = new Size(int.MaxValue, int.MaxValue);
+        TextFormatFlags f = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
+        int w = Theme.Measure(p[0], Theme.Bold, big, f).Width;
+        if (p.Length > 1) w = Math.Max(w, Theme.Measure(p[1], Theme.Small, big, f).Width);
+        return new Size(w + Theme.S(26), Theme.S(p.Length > 1 ? 52 : 34));
+    }
+    void DrawRowTip(object s, DrawToolTipEventArgs e) {
+        Graphics g = e.Graphics;
+        using (Brush b = new SolidBrush(Theme.Text)) g.FillRectangle(b, e.Bounds);
+        string[] p = tipText.Split('\n');
+        TextFormatFlags f = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter;
+        int y = p.Length > 1 ? Theme.S(7) : (e.Bounds.Height - Theme.S(20)) / 2;
+        TextRenderer.DrawText(g, p[0], Theme.Bold, new Rectangle(Theme.S(13), y, e.Bounds.Width - Theme.S(20), Theme.S(20)), Theme.Back, f);
+        if (p.Length > 1) TextRenderer.DrawText(g, p[1], Theme.Small, new Rectangle(Theme.S(13), Theme.S(27), e.Bounds.Width - Theme.S(20), Theme.S(18)), Theme.Sand, f);
+    }
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData) {
+        if (keyData == (Keys.Control | Keys.B)) { ToggleSide(); return true; }
+        return base.ProcessCmdKey(ref msg, keyData);
+    }
     void MarkRead() { if (Visible && unread.Remove(current)) list.Invalidate(); }
     static int RowHeight { get { return Theme.S(58); } }
     static int CaptionHeight { get { return Theme.S(36); } }
@@ -462,14 +556,17 @@ public class MainForm : Form {
         bool sel = (e.State & DrawItemState.Selected) != 0;
         using (Brush b = new SolidBrush(Theme.Side)) g.FillRectangle(b, e.Bounds);
         int top = e.Bounds.Y;
-        if (c.Caption != null) {
+        if (c.Caption != null && folded) { // a short line instead of the words
+            using (Pen p = new Pen(Theme.Sand)) g.DrawLine(p, e.Bounds.X + (e.Bounds.Width - Theme.S(28)) / 2, top + CaptionHeight - Theme.S(10), e.Bounds.X + (e.Bounds.Width + Theme.S(28)) / 2, top + CaptionHeight - Theme.S(10));
+            top += CaptionHeight;
+        } else if (c.Caption != null) {
             TextRenderer.DrawText(g, c.Caption, Theme.Small, new Rectangle(e.Bounds.X + Theme.S(20), top + Theme.S(10), e.Bounds.Width - Theme.S(30), CaptionHeight - Theme.S(12)), Theme.Dim, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter);
             top += CaptionHeight;
         }
-        Rectangle row = new Rectangle(e.Bounds.X + Theme.S(10), top + Theme.S(2), e.Bounds.Width - Theme.S(20), RowHeight - Theme.S(4));
+        Rectangle row = folded ? new Rectangle(e.Bounds.X + (e.Bounds.Width - Theme.S(54)) / 2, top + Theme.S(2), Theme.S(54), RowHeight - Theme.S(4)) : new Rectangle(e.Bounds.X + Theme.S(10), top + Theme.S(2), e.Bounds.Width - Theme.S(20), RowHeight - Theme.S(4));
         if (sel) Theme.Fill(g, row, Theme.S(20), Theme.SideSel, Color.Empty);
         int d = Theme.S(36);
-        Rectangle av = new Rectangle(row.X + Theme.S(10), row.Y + (row.Height - d) / 2, d, d);
+        Rectangle av = new Rectangle(folded ? row.X + (row.Width - d) / 2 : row.X + Theme.S(10), row.Y + (row.Height - d) / 2, d, d);
         bool group = Node.IsGroup(c.Id), acting = !group && watch.State == ControlWatch.Kind.Active && watch.Includes(c.Id);
         TextFormatFlags mid = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
         // Channels are coloured tiles, PCs white ones, dimmed while offline.
@@ -484,13 +581,24 @@ public class MainForm : Form {
             using (Brush b = new SolidBrush(sel ? Theme.SideSel : Theme.Side)) g.FillEllipse(b, dot);
             using (Brush b = new SolidBrush(acting ? Theme.Accent : Theme.Olive)) g.FillEllipse(b, Rectangle.Inflate(dot, -Theme.S(2), -Theme.S(2)));
         }
-        Grant grant = group ? null : node.GrantFor(c.Id);
         int n;
         bool mark = unread.TryGetValue(c.Id, out n) && n > 0;
+        if (folded) { // the count on the corner of the tile, the name in a tip
+            if (mark) {
+                string t = n > 99 ? "99+" : n.ToString();
+                int bw = Math.Max(Theme.S(18), Theme.Measure(t, Theme.Small, new Size(int.MaxValue, int.MaxValue), mid).Width + Theme.S(10));
+                Rectangle r = new Rectangle(av.Right - Theme.S(12), av.Top - Theme.S(7), bw, Theme.S(18));
+                Theme.Fill(g, Rectangle.Inflate(r, Theme.S(2), Theme.S(2)), r.Height + Theme.S(4), sel ? Theme.SideSel : Theme.Side, Color.Empty);
+                Theme.Fill(g, r, r.Height, Theme.AccentDown, Color.Empty);
+                TextRenderer.DrawText(g, t, Theme.Small, r, Color.White, mid);
+            }
+            return;
+        }
+        Grant grant = group ? null : node.GrantFor(c.Id);
         int x = av.Right + Theme.S(12), w = row.Right - x - Theme.S(mark ? 44 : 10);
         TextFormatFlags left = TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine;
         TextRenderer.DrawText(g, c.Title, mark ? Theme.Bold : Theme.Body, group ? new Rectangle(x, row.Y, w, row.Height) : new Rectangle(x, row.Y + Theme.S(7), w, Theme.S(23)), Theme.Text, left);
-        if (!group) TextRenderer.DrawText(g, acting ? Lang.T("正在控制本机", "Controlling this PC") : grant != null && Lang.En && c.Online ? char.ToUpperInvariant(CapLook.Of(grant)[0]) + CapLook.Of(grant).Substring(1) : (c.Online ? Lang.T("在线", "Online") : Lang.T("离线", "Offline")) + (grant == null ? "" : " · " + CapLook.Of(grant)), Theme.Small, new Rectangle(x, row.Y + Theme.S(29), w, Theme.S(20)), grant != null ? Theme.AccentText : c.Online ? Theme.Online : Theme.Dim, left);
+        if (!group) TextRenderer.DrawText(g, StatusOf(c, grant, acting), Theme.Small, new Rectangle(x, row.Y + Theme.S(29), w, Theme.S(20)), grant != null ? Theme.AccentText : c.Online ? Theme.Online : Theme.Dim, left);
         if (mark) {
             Rectangle r = new Rectangle(row.Right - Theme.S(38), row.Y + (row.Height - Theme.S(20)) / 2, Theme.S(28), Theme.S(20));
             Theme.Fill(g, r, r.Height, Theme.AccentDown, Color.Empty);

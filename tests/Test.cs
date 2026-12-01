@@ -155,6 +155,7 @@ static partial class Test {
         InputTests(A, B, da, db);
         LangTests(A, B, da);
         DeviceTests(A, B, code);
+        SideTests(code);
 
         // offline queue, restart
         B.Dispose();
@@ -199,8 +200,33 @@ static partial class Test {
         C.SendText(A.Cfg.Id, "在吗"); Pump(900);
         C.Dispose(); Pump(900);
         Save(form, file);
+        form.DragSide(Theme.S(340)); Pump(300); Save(form, file.Replace(".png", "-wide.png"));
+        form.ToggleSide(); Pump(300); Save(form, file.Replace(".png", "-fold.png"));
+        form.ResetSide(); Pump(100);
         using (SettingsForm s = new SettingsForm(A, true)) { s.StartPosition = FormStartPosition.Manual; s.Location = new Point(-5000, -5000); s.ShowInTaskbar = false; s.Show(); Pump(300); Save(s, file.Replace(".png", "-settings.png")); }
         A.Dispose(); B.Dispose();
+    }
+    static void SideTests(string code) {
+        Node n = Make("侧栏", 47921, code); string d = Path.Combine(root, "侧栏"), cfg = Path.Combine(d, "config.json");
+        Func<MainForm> open = delegate {
+            MainForm f = new MainForm(n, d); f.StartPosition = FormStartPosition.Manual; f.Location = new Point(-5000, -5000); f.ShowInTaskbar = false;
+            f.Show(); f.ClientSize = new Size(Theme.S(900), Theme.S(620)); Pump(200); return f;
+        };
+        MainForm w = open();
+        Func<int, bool> width = delegate (int x) { return w.SideWidthNow == Theme.S(x); };
+        Check(width(236) && !w.SideFolded, "side bar: the usual width at first: " + w.SideWidthNow);
+        w.DragSide(Theme.S(300)); Check(width(300), "side bar: dragging the edge sets the width");
+        w.DragSide(Theme.S(900)); bool most = width(360); w.DragSide(Theme.S(150)); Check(most && width(200), "side bar: between 200 and 360: " + w.SideWidthNow);
+        w.DragSide(Theme.S(100)); Check(w.SideFolded && width(72), "side bar: dragged to the far left it folds to the icons");
+        w.DragSide(Theme.S(320)); Check(!w.SideFolded && width(320), "side bar: dragged out again it opens");
+        w.ClientSize = new Size(Theme.S(640), Theme.S(620)); Pump(100); bool small = width(240);
+        w.ClientSize = new Size(Theme.S(900), Theme.S(620)); Pump(100); Check(small && width(320), "side bar: a small window keeps room for the chat, then the width comes back");
+        w.ToggleSide(); Check(w.SideFolded && width(72) && File.ReadAllText(cfg).Contains("\"SideWidth\":320") && File.ReadAllText(cfg).Contains("\"SideFolded\":true"), "side bar: folding with the button, remembered");
+        w.Dispose(); w = open();
+        bool kept = w.SideFolded && width(72); w.ToggleSide();
+        Check(kept && !w.SideFolded && width(320), "side bar: after a restart still folded, opens to the chosen width");
+        w.ResetSide(); Check(width(236) && File.ReadAllText(cfg).Contains("\"SideWidth\":236"), "side bar: double-clicking the edge gives the usual width");
+        w.Dispose(); n.Dispose();
     }
     static void DeviceTests(Node A, Node B, string code) {
         byte[] smbios = { 0, 3, 0, 0, 0, 0, 0, 0,  0, 5, 0, 0, 1, (byte)'x', 0, 0,  1, 4, 0, 0, 0, 0,  3, 9, 0, 0, 1, 0x8A, 0, 0, 0, 0, 0 };

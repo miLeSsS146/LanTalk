@@ -21,6 +21,8 @@ public static class Theme {
     public static readonly Color AskFill = C(0xF6DFCB), AskLine = C(0xE3BE9F), AddFill = C(0xE0E7D4), AddText = C(0x3F5529), DelFill = C(0xF5DEDA), DelText = C(0x8E2A2A);
     public static float Scale = 1f;
     public static int S(int v) { return (int)Math.Round(v * Scale); }
+    public static int Unscale(int px) { return (int)Math.Round(px / Scale); }
+    public static Color Blend(Color a, Color b, float t) { return Color.FromArgb((int)(a.R * t + b.R * (1 - t)), (int)(a.G * t + b.G * (1 - t)), (int)(a.B * t + b.B * (1 - t))); } // t of a
     public static readonly Font Body = new Font("Microsoft YaHei UI", 10f), Small = new Font("Microsoft YaHei UI", 8.5f), Bold = new Font("Microsoft YaHei UI", 10f, FontStyle.Bold);
     public static readonly Font Heading = Serif(14f), Greeting = Serif(19f);
     public static readonly Font Glyph = Pick(11f, "Segoe Fluent Icons", "Segoe MDL2 Assets"), GlyphBig = Pick(15f, "Segoe Fluent Icons", "Segoe MDL2 Assets");
@@ -293,15 +295,50 @@ public class HeaderBar : Control {
 // Top of the side bar: the app name and which PC this is. Deliberately no logo and no avatar, so it doesn't look like a conversation.
 public class BrandBar : Control {
     public string Pc = "";
+    public bool Folded;   // only the button to open the side bar again
+    public int Reserve;   // room on the right for that button
     public BrandBar() { SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true); SetStyle(ControlStyles.Selectable, false); BackColor = Theme.Side; }
     protected override void OnPaint(PaintEventArgs e) {
         Graphics g = e.Graphics; g.Clear(BackColor);
-        TextFormatFlags f = TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis;
-        int x = Theme.S(20), w = Width - x - Theme.S(12);
-        TextRenderer.DrawText(g, "LanTalk", Theme.Heading, new Rectangle(x, Theme.S(9), w, Theme.S(30)), Theme.Text, f);
-        TextRenderer.DrawText(g, Lang.T("本机：{0}", "This PC: {0}", Pc), Theme.Small, new Rectangle(x + Theme.S(1), Theme.S(39), w, Theme.S(20)), Theme.Dim, f);
+        if (!Folded) {
+            TextFormatFlags f = TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis;
+            int x = Theme.S(20), w = Width - x - Reserve;
+            TextRenderer.DrawText(g, "LanTalk", Theme.Heading, new Rectangle(x, Theme.S(9), w, Theme.S(30)), Theme.Text, f);
+            TextRenderer.DrawText(g, Lang.T("本机：{0}", "This PC: {0}", Pc), Theme.Small, new Rectangle(x + Theme.S(1), Theme.S(39), w, Theme.S(20)), Theme.Dim, f);
+        }
         using (Pen p = new Pen(Theme.Line)) g.DrawLine(p, 0, Height - 1, Width, Height - 1); // meets the line under the title on the right
     }
+}
+
+// Right edge of the side bar: drag it to change the width, double-click for the usual width.
+public class SideGrip : Control {
+    public int LineY;               // where the line under the app name crosses
+    public event Action<int> Dragged; // x of the mouse in the form
+    public event Action Released, Reset;
+    bool hot, drag;
+    public bool Dragging { get { return drag; } }
+    public SideGrip() {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true); SetStyle(ControlStyles.Selectable, false);
+        BackColor = Theme.Side; Cursor = Cursors.SizeWE; Width = Theme.S(6);
+    }
+    protected override void OnPaint(PaintEventArgs e) {
+        Graphics g = e.Graphics; g.Clear(BackColor);
+        using (Pen p = new Pen(Theme.Line)) g.DrawLine(p, 0, LineY, Width, LineY);
+        if (drag || hot) using (Brush b = new SolidBrush(drag ? Theme.Accent : Theme.Blend(Theme.Accent, Theme.Side, .55f))) g.FillRectangle(b, Width - Theme.S(2), 0, Theme.S(2), Height);
+        else using (Pen p = new Pen(Theme.Line)) g.DrawLine(p, Width - 1, 0, Width - 1, Height);
+    }
+    protected override void OnMouseEnter(EventArgs e) { hot = true; Invalidate(); base.OnMouseEnter(e); }
+    protected override void OnMouseLeave(EventArgs e) { hot = false; Invalidate(); base.OnMouseLeave(e); }
+    protected override void OnMouseDown(MouseEventArgs e) { if (e.Button == MouseButtons.Left && e.Clicks == 1) { drag = true; Invalidate(); } base.OnMouseDown(e); }
+    protected override void OnMouseMove(MouseEventArgs e) {
+        base.OnMouseMove(e);
+        Form f = FindForm();
+        if (drag && f != null && Dragged != null) Dragged(f.PointToClient(Cursor.Position).X);
+    }
+    protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); End(); }
+    protected override void OnMouseCaptureChanged(EventArgs e) { base.OnMouseCaptureChanged(e); if (!Capture) End(); }
+    protected override void OnMouseDoubleClick(MouseEventArgs e) { base.OnMouseDoubleClick(e); if (e.Button == MouseButtons.Left && Reset != null) Reset(); }
+    void End() { if (!drag) return; drag = false; Invalidate(); if (Released != null) Released(); }
 }
 
 // Conversation list. A caption belongs to the row below it but can't be clicked.

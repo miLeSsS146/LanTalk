@@ -384,6 +384,7 @@ public partial class Node {
             case "key": {
                 bool safe = x.Mods.Length == 0 || x.Mods.Length == 1 && x.Mods[0] == 0x10;
                 safe = safe && (x.Key == 9 || x.Key == 13 || x.Key == 27); // leaving a password box is fine
+                if (x.Mods.Length == 1 && (x.Mods[0] == 0x11 && (x.Key == 'W' || x.Key == 0x73) || x.Mods[0] == 0x12 && x.Key == 0x73)) safe = true; // so is closing it: ctrl+w, ctrl+f4, alt+f4
                 for (int i = 0; i < x.N; i++) {
                     if (i > 0) { Thread.Sleep(40); check(); }
                     Keys(phase, !safe);

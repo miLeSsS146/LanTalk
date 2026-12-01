@@ -24,6 +24,7 @@ No server, no account. Data stays on your local network.
 - **MCP server**: Claude can call all of this as 18 tools instead of writing command lines. Screenshots arrive as pictures.
 - **English and Chinese**: switch in Settings, no restart. PCs with different languages work together.
 - **Device icons**: big case, small case or laptop. Laptops are recognised; a small case you pick in Settings on that PC.
+- **A side bar your size**: drag its edge to make it wider or narrower. Drag it all the way left, or press Ctrl+B, and only the icons stay. It is the same the next time.
 - **No dependencies**: written in C# and built with the compiler that ships with Windows. No SDK to install, no packages to download.
 
 What Claude can do on the other PC:
@@ -170,7 +171,7 @@ Found a security problem? Please use Security → Report a vulnerability on GitH
 | `icon/make-icon.py` / `icon/make-devices.py` | Draw the app icon / the device icons (need Pillow; not needed to build) |
 | `update/` | Update script: put both built programs in it, copy it to a PC and double-click `update.cmd` |
 
-Tests: double-click `tests\run-tests.cmd`. 334 of them, over loopback and in a temporary folder; your data is not touched.
+Tests: double-click `tests\run-tests.cmd`. 345 of them, over loopback and in a temporary folder; your data is not touched.
 
 ## Disclaimer
 

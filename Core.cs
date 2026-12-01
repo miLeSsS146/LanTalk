@@ -42,6 +42,8 @@ public class Settings {
     public List<string> Manual = new List<string>();  // "ip" or "ip:port"
     public List<Peer> Peers = new List<Peer>();
     public List<Grant> Control = new List<Grant>();   // PCs that may control this one, see Control.cs
+    public int SideWidth;     // of the side bar, at 100 % scaling; 0 = the usual width
+    public bool SideFolded;   // only the icons
 }
 
 public static class Util {

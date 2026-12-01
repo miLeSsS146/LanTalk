@@ -99,6 +99,8 @@ static partial class Test {
                 // ---- passwords ----
                 hand.Password = true; hand.Clear(); Thread.Sleep(700); o = ltIn("input --no-look -", "key tab\ntype geheim"); Check(rc == 1 && Err.Contains("密码框") && hand.All == "k9+ k9-" && B.InputNow().Phase == "password", "mouse: never into a password box: " + hand.All);
                 o = lt("input --no-look \"key ctrl+v\""); Check(rc == 1 && hand.All == "k9+ k9-", "mouse: not by pasting either");
+                hand.Clear(); o = ltIn("input --no-look -", "key ctrl+w\nkey alt+f4\nkey ctrl+f4"); Check(rc == 0 && hand.All.Contains("k87+") && hand.All.Contains("k115+"), "mouse: closing the window is fine in a password box: " + rc + " " + Err + " " + hand.All);
+                hand.Clear(); o = lt("input --no-look \"key ctrl+shift+w\""); Check(rc == 1 && hand.All == "", "mouse: but nothing else with ctrl: " + hand.All);
                 hand.Password = false; o = lt("input --no-look \"type y\""); Check(rc == 0 && B.InputNow().Phase == "act" && B.History(ia, 50).Last(delegate (ChatMsg x) { return x.Op == "input"; }).Text.Contains("· 这里是密码框"), "mouse: the entry says where it stopped: " + rc + " " + Err + B.History(ia, 50).Last(delegate (ChatMsg x) { return x.Op == "input"; }).Text.Replace('\n', '|'));
 
                 // ---- stopping ----
