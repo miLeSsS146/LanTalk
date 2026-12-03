@@ -227,7 +227,7 @@ public class ChatView : Control {
 }
 
 public class MainForm : Form {
-    class Conv { public string Id, Title, Device, Caption; public bool Online; public override string ToString() { return Title; } }
+    class Conv { public string Id, Title, Device, Caption; public bool Online, Clip; public override string ToString() { return Title; } }
     readonly Node node;
     readonly string dataDir;
     readonly ConvList list = new ConvList();
@@ -254,6 +254,7 @@ public class MainForm : Form {
     readonly System.Windows.Forms.Timer clock = new System.Windows.Forms.Timer();
     int ticks;
     readonly NotifyIcon tray = new NotifyIcon();
+    readonly ClipHost clip;
     readonly Dictionary<string, int> unread = new Dictionary<string, int>();
     string current = Node.Ai;
     bool quitting, toldTray, filling;
@@ -359,7 +360,8 @@ public class MainForm : Form {
             Ui(delegate { try { pill.MakeRoom(p); } finally { moved.Set(); } });
             moved.WaitOne(500);
         };
-        FormClosed += delegate { edge.Dispose(); ring.Dispose(); };
+        clip = ClipHost.Start(node, delegate (string head, string body) { Ui(delegate { if (tray.Visible) tray.ShowBalloonTip(5000, head, body, ToolTipIcon.None); }); });
+        FormClosed += delegate { edge.Dispose(); ring.Dispose(); clip.Stop(); };
         node.RestartRequested += delegate { Ui(delegate { quitting = true; Close(); }); };
         clock.Interval = 500; clock.Tick += delegate { Watch(); ticks++; if (ticks % 2 == 0 && Visible && view.Ticking) view.Invalidate(); if (ticks % 60 == 0 && Visible) list.Invalidate(); }; clock.Start();
         Activated += delegate { MarkRead(); Watch(); };
@@ -430,7 +432,7 @@ public class MainForm : Form {
         List<Conv> l = new List<Conv>();
         Conv ai = new Conv(); ai.Id = Node.Ai; ai.Title = Lang.T("AI 协作", "AI channel"); ai.Online = true; l.Add(ai);
         Conv all = new Conv(); all.Id = Node.All; all.Title = Lang.T("所有电脑", "All PCs"); all.Online = true; l.Add(all);
-        foreach (Peer p in node.Peers().OrderBy(delegate (Peer x) { return x.Name; })) { Conv c = new Conv(); c.Id = p.Id; c.Title = p.Name; c.Device = p.Device; c.Online = p.Online; l.Add(c); }
+        foreach (Peer p in node.Peers().OrderBy(delegate (Peer x) { return x.Name; })) { Conv c = new Conv(); c.Id = p.Id; c.Title = p.Name; c.Device = p.Device; c.Online = p.Online; c.Clip = p.Clip; l.Add(c); }
         ai.Caption = Lang.T("频道", "Channels");
         if (l.Count > 2) l[2].Caption = Lang.T("电脑", "PCs");
         brand.Pc = node.Cfg.Name; brand.Invalidate();
@@ -509,8 +511,10 @@ public class MainForm : Form {
     string StatusOf(Conv c, Grant grant, bool acting) {
         if (acting) return Lang.T("正在控制本机", "Controlling this PC");
         if (grant != null && Lang.En && c.Online) return char.ToUpperInvariant(CapLook.Of(grant)[0]) + CapLook.Of(grant).Substring(1);
-        return (c.Online ? Lang.T("在线", "Online") : Lang.T("离线", "Offline")) + (grant == null ? "" : " · " + CapLook.Of(grant));
+        return (c.Online ? Lang.T("在线", "Online") : Lang.T("离线", "Offline")) + (grant == null ? ClipShared(c) ? ClipNote : "" : " · " + CapLook.Of(grant));
     }
+    bool ClipShared(Conv c) { return c.Online && c.Clip && node.Cfg.ShareClip; }
+    static string ClipNote { get { return Lang.T(" · 共享剪贴板", " · shares the clipboard"); } }
     void RowTipAt(Point p) {
         int i = folded && !grip.Dragging ? list.IndexFromPoint(p) : -1;
         if (i >= list.Items.Count || list.Dead != null && list.Dead(p)) i = -1;
@@ -598,7 +602,16 @@ public class MainForm : Form {
         int x = av.Right + Theme.S(12), w = row.Right - x - Theme.S(mark ? 44 : 10);
         TextFormatFlags left = TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine;
         TextRenderer.DrawText(g, c.Title, mark ? Theme.Bold : Theme.Body, group ? new Rectangle(x, row.Y, w, row.Height) : new Rectangle(x, row.Y + Theme.S(7), w, Theme.S(23)), Theme.Text, left);
-        if (!group) TextRenderer.DrawText(g, StatusOf(c, grant, acting), Theme.Small, new Rectangle(x, row.Y + Theme.S(29), w, Theme.S(20)), grant != null ? Theme.AccentText : c.Online ? Theme.Online : Theme.Dim, left);
+        if (!group && !acting && grant == null && ClipShared(c)) { // online · [clipboard] shares the clipboard
+            string a = Lang.T("在线 · ", "Online · "), ic = "\uE77F";
+            int aw = TextRenderer.MeasureText(g, a, Theme.Small, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.NoPadding).Width, gw = Theme.S(14);
+            Rectangle line = new Rectangle(x, row.Y + Theme.S(29), w, Theme.S(20));
+            TextRenderer.DrawText(g, a, Theme.Small, line, Theme.Online, left);
+            if (aw + gw < w) {
+                TextRenderer.DrawText(g, ic, Theme.GlyphSmall, new Rectangle(x + aw, line.Y + Theme.S(1), gw, line.Height), Theme.Online, left);
+                TextRenderer.DrawText(g, ClipNote.Substring(3), Theme.Small, new Rectangle(x + aw + gw + Theme.S(2), line.Y, Math.Max(0, w - aw - gw - Theme.S(2)), line.Height), Theme.Online, left);
+            }
+        } else if (!group) TextRenderer.DrawText(g, StatusOf(c, grant, acting), Theme.Small, new Rectangle(x, row.Y + Theme.S(29), w, Theme.S(20)), grant != null ? Theme.AccentText : c.Online ? Theme.Online : Theme.Dim, left);
         if (mark) {
             Rectangle r = new Rectangle(row.Right - Theme.S(38), row.Y + (row.Height - Theme.S(20)) / 2, Theme.S(28), Theme.S(20));
             Theme.Fill(g, r, r.Height, Theme.AccentDown, Color.Empty);
@@ -701,7 +714,8 @@ public class SettingsForm : Form {
     const string RunKey = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
     readonly Node node;
     readonly TextBox name = new TextBox(), code = new TextBox(), dir = new TextBox(), manual = new TextBox();
-    readonly RCheck auto = new RCheck();
+    readonly RCheck auto = new RCheck(), share = new RCheck();
+    bool shareOn, building;
     readonly string oldCode;
     readonly bool first;
     string lang, device; // device: a kind, null = detect
@@ -712,13 +726,15 @@ public class SettingsForm : Form {
         FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = MinimizeBox = false; StartPosition = FormStartPosition.CenterScreen;
         name.Text = n.Cfg.Name; code.Text = oldCode ?? ""; dir.Text = n.Cfg.SaveDir; manual.Text = string.Join(", ", n.Cfg.Manual.ToArray());
         using (RegistryKey k = Registry.CurrentUser.OpenSubKey(RunKey)) auto.Checked = k != null && k.GetValue("LanTalk") != null;
+        shareOn = n.Cfg.ShareClip;
+        share.CheckedChanged += delegate { if (building) return; shareOn = share.Checked; BeginInvoke((MethodInvoker)Build); };
         Build();
         FormClosed += delegate { Lang.Set(node.Cfg.Lang); }; // a choice that wasn't saved is undone
     }
     // Lays the dialog out in the current language; the boxes keep what was typed.
     void Build() {
-        SuspendLayout();
-        foreach (Control t in new Control[] { name, code, dir, manual, auto }) if (t.Parent != null) t.Parent.Controls.Remove(t);
+        SuspendLayout(); building = true;
+        foreach (Control t in new Control[] { name, code, dir, manual, auto, share }) if (t.Parent != null) t.Parent.Controls.Remove(t);
         foreach (Control c in Controls.Cast<Control>().ToArray()) { Controls.Remove(c); c.Dispose(); }
         Text = first ? Lang.T("LanTalk 首次设置", "LanTalk setup") : Lang.T("LanTalk 设置", "LanTalk settings");
         Label head = new Label(); head.Text = first ? Lang.T("先设置一下这台电脑", "Set up this PC") : Lang.T("设置", "Settings"); head.Font = Theme.Greeting; head.TextAlign = ContentAlignment.MiddleLeft;
@@ -759,6 +775,7 @@ public class SettingsForm : Form {
         Row(Lang.T("手动添加电脑 IP（自动找不到时才填，逗号分隔）", "IPs of PCs that don't show up by themselves (comma-separated)"), manual, 490, ref y);
         Label fp = new Label(); fp.Text = Lang.T("本机校验码（别的电脑给本机控制权限时核对）：", "Check code of this PC (for control access): ") + Node.Fingerprint(node.PublicKey); fp.ForeColor = Theme.Dim; fp.Font = Theme.Small;
         fp.SetBounds(Theme.S(21), y - Theme.S(4), Theme.S(500), Theme.S(24)); Controls.Add(fp); y += Theme.S(26);
+        ClipPart(ref y);
         auto.Text = Lang.T("开机自动启动（缩到托盘）", "Start with Windows (in the tray)"); auto.SetBounds(Theme.S(22), y, Theme.S(400), Theme.S(30)); Controls.Add(auto);
         y += Theme.S(46);
         RButton ok = RButton.Primary(Lang.T("确定", "OK")), cancel = RButton.Outline(Lang.T("取消", "Cancel"));
@@ -767,8 +784,25 @@ public class SettingsForm : Form {
         ok.Click += delegate { Save(); };
         Controls.Add(cancel); Controls.Add(ok); AcceptButton = ok; CancelButton = cancel;
         ClientSize = new Size(Theme.S(538), ok.Bottom + Theme.S(22));
-        ResumeLayout();
+        building = false; ResumeLayout();
     }
+    // The shared clipboard: on or off, and when on, who shares too.
+    void ClipPart(ref int y) {
+        Panel rule = new Panel(); rule.BackColor = Theme.Line; rule.SetBounds(Theme.S(24), y, Theme.S(490), 1); Controls.Add(rule); y += Theme.S(10);
+        share.Text = Lang.T("和其他电脑共享剪贴板", "Share the clipboard with the other PCs"); share.Checked = shareOn; share.SetBounds(Theme.S(22), y, Theme.S(400), Theme.S(30)); Controls.Add(share); y += Theme.S(32);
+        Label about = Small(Lang.T("在这里复制，到同样开了这一项的电脑上按 Ctrl+V 就能粘贴，反过来也一样。图片和文件在粘贴时才传，所以复制的那台要开着；文件大的要等它传完，会显示进度。密码管理器复制的密码不会发出去；那台的剪贴板会被换掉。",
+            "Copy here and press Ctrl+V on a PC that has this on too, and the other way round. Pictures and files travel when they are pasted, so the PC they were copied on must be on; big files take a moment, with a window showing how far they got. Passwords copied by a password manager are never sent; the clipboard over there is replaced."), Theme.Dim);
+        about.SetBounds(Theme.S(50), y, Theme.S(464), Theme.S(76)); Controls.Add(about); y += Theme.S(80);
+        if (!shareOn) return;
+        List<Peer> online = node.Peers().Where(delegate (Peer p) { return p.Online; }).ToList();
+        string[] with = online.Where(delegate (Peer p) { return p.Clip; }).Select(delegate (Peer p) { return p.Name; }).ToArray(), not = online.Where(delegate (Peer p) { return !p.Clip; }).Select(delegate (Peer p) { return p.Name; }).ToArray();
+        Label ic = new Label(); ic.Text = "\uE77F"; ic.Font = Theme.GlyphSmall; ic.ForeColor = with.Length > 0 ? Theme.Online : Theme.Dim; ic.SetBounds(Theme.S(50), y + Theme.S(3), Theme.S(18), Theme.S(18)); Controls.Add(ic);
+        Label on = Small(with.Length > 0 ? Lang.T("现在和 {0} 共享", "Shared with {0} now", string.Join(Lang.T("、", ", "), with)) : Lang.T("还没有别的电脑打开这一项", "No other PC has this on yet"), with.Length > 0 ? Theme.Online : Theme.Dim);
+        on.AutoSize = true; on.Location = new Point(Theme.S(70), y + Theme.S(3)); Controls.Add(on);
+        if (not.Length > 0) { Label off = Small(" · " + Lang.T("{0}没开", "not on: {0}", string.Join(Lang.T("、", ", "), not)), Theme.Dim); off.AutoSize = true; off.Location = new Point(on.Left + on.PreferredWidth, on.Top); Controls.Add(off); }
+        y += Theme.S(32);
+    }
+    static Label Small(string text, Color ink) { Label l = new Label(); l.Text = text; l.Font = Theme.Small; l.ForeColor = ink; return l; }
     protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Theme.Chrome(this, Theme.Back); }
     void Row(string text, TextBox box, int width, ref int y) {
         Label l = new Label(); l.Text = text; l.ForeColor = Theme.Soft; l.SetBounds(Theme.S(21), y, Theme.S(490), Theme.S(24)); Controls.Add(l);
@@ -786,7 +820,7 @@ public class SettingsForm : Form {
         if (err == null && ips.Any(delegate (string s) { return Node.ParseEndpoint(s) == null; })) err = Lang.T("IP 地址格式不对，例如 192.168.1.20。", "That is not an IP address. Example: 192.168.1.20.");
         if (err == null) try { if (!Path.IsPathRooted(d)) throw new ArgumentException(Lang.T("请填写完整的文件夹路径。", "Enter the complete folder path.")); Directory.CreateDirectory(d); } catch (Exception e) { err = Lang.T("接收文件夹不能用：", "The folder for received files can't be used: ") + e.Message; }
         if (err != null) { MessageBox.Show(this, err, "LanTalk"); return; }
-        lock (node.L) { node.Cfg.Name = nm; node.Cfg.SaveDir = d; node.Cfg.Manual = ips.ToList(); node.Cfg.Lang = lang; node.Cfg.Device = device; }
+        lock (node.L) { node.Cfg.Name = nm; node.Cfg.SaveDir = d; node.Cfg.Manual = ips.ToList(); node.Cfg.Lang = lang; node.Cfg.Device = device; node.Cfg.ShareClip = shareOn; }
         if (c != oldCode) { node.ClearGrants(); node.SetCode(c); } else node.SaveConfig(); // a new code means a new circle of PCs
         using (RegistryKey k = Registry.CurrentUser.CreateSubKey(RunKey)) {
             if (auto.Checked) k.SetValue("LanTalk", "\"" + Application.ExecutablePath + "\" --tray");

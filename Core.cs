@@ -23,6 +23,7 @@ public class Peer {
     [ScriptIgnore] public DateTime LastSeen;
     [ScriptIgnore] public DateTime RetryAfter;
     [ScriptIgnore] public bool Online { get { return (DateTime.UtcNow - LastSeen).TotalSeconds < 12; } }
+    [ScriptIgnore] public bool Clip;  // it shares its clipboard, as it last said
 }
 
 public class ChatMsg {
@@ -44,6 +45,7 @@ public class Settings {
     public List<Grant> Control = new List<Grant>();   // PCs that may control this one, see Control.cs
     public int SideWidth;     // of the side bar, at 100 % scaling; 0 = the usual width
     public bool SideFolded;   // only the icons
+    public bool ShareClip;    // the clipboard, with the PCs that share theirs
 }
 
 public static class Util {
@@ -297,6 +299,7 @@ public partial class Node : IDisposable {
     }
 
     public string Device { get { return Cfg.Device ?? LanTalk.Device.Detected; } }
+    public string DataDir { get { return dir; } }
 
     public static bool IsGroup(string conv) { return conv == All || conv == Ai; }
 
@@ -369,7 +372,7 @@ public partial class Node : IDisposable {
         List<IPEndPoint> to = new List<IPEndPoint>();
         lock (L) {
             key = discKey;
-            body = Encoding.UTF8.GetBytes(Util.ToJson(new { id = Cfg.Id, name = Cfg.Name, port = Cfg.Port, device = Device, ver = Version, build = Build, bye = bye }));
+            body = Encoding.UTF8.GetBytes(Util.ToJson(new { id = Cfg.Id, name = Cfg.Name, port = Cfg.Port, device = Device, ver = Version, build = Build, bye = bye, clip = Cfg.ShareClip }));
             foreach (Peer p in Cfg.Peers) { IPAddress a; if (IPAddress.TryParse(p.Ip, out a)) to.Add(new IPEndPoint(a, p.Port)); }
             foreach (string m in Cfg.Manual) { IPEndPoint e = ParseEndpoint(m); if (e != null) to.Add(e); }
         }
@@ -412,13 +415,14 @@ public partial class Node : IDisposable {
                 lock (L) key = discKey;
                 if (!Crypto.Same(mac, Crypto.Hmac(key, body))) continue;
                 Dictionary<string, object> j = Util.FromJson<Dictionary<string, object>>(Encoding.UTF8.GetString(body));
-                Seen(Util.Str(j, "id"), Util.Str(j, "name"), from.Address.ToString(), (int)Util.Num(j, "port"), LanTalk.Device.Clean(Util.Str(j, "device")), Util.Str(j, "ver"), Util.Str(j, "build"), Util.Flag(j, "bye"));
+                Seen(Util.Str(j, "id"), Util.Str(j, "name"), from.Address.ToString(), (int)Util.Num(j, "port"), LanTalk.Device.Clean(Util.Str(j, "device")), Util.Str(j, "ver"), Util.Str(j, "build"), Util.Flag(j, "bye"), Util.Flag(j, "clip"));
             } catch (ObjectDisposedException) { return; }
             catch (SocketException) { if (stopping) return; Thread.Sleep(100); }
             catch (Exception) { } // malformed packet
         }
     }
-    void Seen(string id, string name, string ip, int port, string device, string ver, string build, bool bye) { // device, ver, build: null when it isn't an announcement
+    void Seen(string id, string name, string ip, int port, string device, string ver, string build, bool bye) { Seen(id, name, ip, port, device, ver, build, bye, null); }
+    void Seen(string id, string name, string ip, int port, string device, string ver, string build, bool bye, bool? clip) { // device, ver, build, clip: null when it isn't an announcement
         if (!Util.IsId(id) || id == Cfg.Id || port < 1 || port > 65535) return;
         name = Util.Cut(name.Trim(), 40);
         if (name.Length == 0) name = ip;
@@ -428,6 +432,7 @@ public partial class Node : IDisposable {
             if (p == null) { if (bye) return; p = new Peer(); p.Id = id; Cfg.Peers.Add(p); save = true; }
             if (p.Name != name || p.Ip != ip || p.Port != port) { p.Name = name; p.Ip = ip; p.Port = port; save = true; }
             if (device != null && p.Device != device) { p.Device = device; save = true; } // only the announcement says it
+            if (clip != null && !bye) p.Clip = clip.Value;
             if (ver != null && !bye) { if (!Regex.IsMatch(ver + build, "\\A[0-9a-f.]{0,30}\\z")) ver = build = ""; p.Ver = ver; p.Build = build; }
             cameOnline = !bye && !p.Online;
             p.LastSeen = bye ? DateTime.MinValue : DateTime.UtcNow;
@@ -440,7 +445,7 @@ public partial class Node : IDisposable {
     void CheckPresence() {
         string s;
         lock (L) {
-            s = string.Join("|", Cfg.Peers.Select(delegate (Peer p) { return p.Id + p.Name + p.Device + p.Online; }).ToArray());
+            s = string.Join("|", Cfg.Peers.Select(delegate (Peer p) { return p.Id + p.Name + p.Device + p.Online + p.Clip; }).ToArray());
             if (s == lastPresence) return;
             lastPresence = s;
         }
@@ -720,6 +725,8 @@ public partial class Node : IDisposable {
 
         if (type == "key") { ch.SendJson(new { ok = true, key = PublicKey }); return; }
         if (type == "control") { ServeControl(ch, from); return; }
+        if (type == "clip") { ServeClip(ch, h, from); return; }
+        if (type == "clipget") { ServeClipGet(ch, h, from); return; }
 
         ChatMsg m = new ChatMsg();
         m.Id = id; m.Conv = IsGroup(Util.Str(h, "conv")) ? Util.Str(h, "conv") : from; m.Agent = Util.Cut(Util.Str(h, "agent"), 20); m.From = from; m.FromName = Util.Cut(Util.Str(h, "name"), 40);

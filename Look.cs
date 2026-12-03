@@ -25,7 +25,7 @@ public static class Theme {
     public static Color Blend(Color a, Color b, float t) { return Color.FromArgb((int)(a.R * t + b.R * (1 - t)), (int)(a.G * t + b.G * (1 - t)), (int)(a.B * t + b.B * (1 - t))); } // t of a
     public static readonly Font Body = new Font("Microsoft YaHei UI", 10f), Small = new Font("Microsoft YaHei UI", 8.5f), Bold = new Font("Microsoft YaHei UI", 10f, FontStyle.Bold);
     public static readonly Font Heading = Serif(14f), Greeting = Serif(19f);
-    public static readonly Font Glyph = Pick(11f, "Segoe Fluent Icons", "Segoe MDL2 Assets"), GlyphBig = Pick(15f, "Segoe Fluent Icons", "Segoe MDL2 Assets");
+    public static readonly Font Glyph = Pick(11f, "Segoe Fluent Icons", "Segoe MDL2 Assets"), GlyphBig = Pick(15f, "Segoe Fluent Icons", "Segoe MDL2 Assets"), GlyphSmall = Pick(8.5f, "Segoe Fluent Icons", "Segoe MDL2 Assets");
     public static readonly Font Mono = Pick(9.5f, "Cascadia Mono", "Consolas");
     static readonly Font wide = new Font("Microsoft YaHei UI", 9.5f);
     // The code font has no Chinese, and GDI draws boxes instead of borrowing from another font.

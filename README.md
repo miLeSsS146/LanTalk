@@ -19,12 +19,13 @@ No server, no account. Data stays on your local network.
 ## What it does
 
 - **Chat and files**: text, pictures, files and whole folders. Drop them on the window. If a PC is offline, they wait and go out when it is back.
-- **AI channel**: the command line `lt` lets the AI tools send and receive messages and files, each signed with the tool's name (Claude, Codex, ...). You see all of it and can join in.
+- **AI channel**: the command line `lt` lets the AI tools send and receive messages and files, each signed with the family of models behind the tool (Claude, GPT, Gemini, ...), or the tool's own name when it runs several, such as Cursor. You see all of it and can join in.
 - **Remote control** (off by default): once you allow it, the AI on one PC can work on another. You choose what is allowed, one by one, see all of it, and can stop it at any time.
 - **MCP server**: AI tools can call all of this as 18 tools instead of writing command lines. Screenshots arrive as pictures.
 - **English and Chinese**: switch in Settings, no restart. PCs with different languages work together.
 - **Device icons**: big case, small case or laptop. Laptops are recognised; a small case you pick in Settings on that PC.
 - **A side bar your size**: drag its edge to make it wider or narrower. Drag it all the way left, or press Ctrl+B, and only the icons stay. It is the same the next time.
+- **Shared clipboard** (off by default): copy text, a picture or files on one PC and press Ctrl+V on another. Pictures and files travel only when they are pasted; for big files the program you paste into waits, and a window shows how far it got and lets you cancel. What password managers copy stays where it is.
 - **No dependencies**: written in C# and built with the compiler that ships with Windows. No SDK to install, no packages to download.
 
 What the AI can do on the other PC:
@@ -144,6 +145,7 @@ Known weaknesses:
 - **Allowing "Run commands" hands over that PC**, and allowing "Write files" comes close. If the other PC is compromised, so is this one. Any program running under that account over there can call `lt`.
 - **AI makes mistakes** and can be misled by what is in a web page or file. When unsure, use "Ask", and keep backups.
 - **Allowing "Mouse and keyboard" hands over that PC too.** Password boxes that a program draws itself may not be recognised, and a game controller doesn't count as someone being there.
+- **The shared clipboard sends what you copy** to the PCs that share theirs too, and replaces their clipboard. Content that password managers mark as private is never sent; passwords you copy by hand are.
 - **A screenshot shows everything on the screen**, open chats and passwords included.
 
 Found a security problem? Please use Security → Report a vulnerability on GitHub rather than a public issue.
@@ -156,6 +158,7 @@ Found a security problem? Please use Security → Report a vulnerability on GitH
 - A locked screen, minimized windows and a few protected programs can't be captured. The mouse and keyboard don't reach a locked screen, the administrator prompt, or programs running as administrator.
 - Background jobs, sessions and forwarded ports end when LanTalk on that PC quits or restarts. A session closes after two idle hours.
 - `lt claude` needs Claude Code on that PC, logged in for the command line (`claude auth login`; the desktop app's login doesn't count). It uses that PC's account and permissions, and what it can't do without asking it leaves out.
+- What another PC copied pastes only while that PC is on; a picture or file whose PC has gone to sleep can't be pasted. Pasting big files waits until they are here (about 15 s a GB on a wired network).
 - `lt update` doesn't interrupt running work unless told to, checks that the new build runs, and goes back to the old one if it doesn't come up. Old versions stay in the folder as `*.old-*.exe`.
 - The default data folder is `D:\LanTalk`.
 
@@ -169,11 +172,12 @@ Found a security problem? Please use Security → Report a vulnerability on GitH
 | `Input.cs` / `InputUi.cs` | Mouse and keyboard / the frame and the marks on the screen |
 | `Lang.cs` | Languages. Each text is a Chinese/English pair where it is used |
 | `Ipc.cs` / `Cli.cs` | Local pipe between the app and `lt.exe` / command line |
+| `Clip.cs` / `ClipUi.cs` | Shared clipboard: over the network / on the Windows clipboard |
 | `Look.cs` / `Ui.cs` / `ControlUi.cs` | Colours and controls / main window and settings / access and approval windows |
 | `icon/make-icon.py` / `icon/make-devices.py` | Draw the app icon / the device icons (need Pillow; not needed to build) |
 | `update/` | Update script: put both built programs in it, copy it to a PC and double-click `update.cmd` |
 
-Tests: double-click `tests\run-tests.cmd`. 352 of them, over loopback and in a temporary folder; your data is not touched.
+Tests: double-click `tests\run-tests.cmd`. 378 of them, over loopback and in a temporary folder; your data is not touched.
 
 ## Disclaimer
 

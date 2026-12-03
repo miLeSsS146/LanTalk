@@ -140,11 +140,11 @@ static partial class Test {
         o = Lt(da, out rc, "send --to PC-B \"编译好了吗？\""); Check(rc == 0 && o.StartsWith("已送达"), "lt send: " + o.Trim());
         o = Lt(da, out rc, "send -", "多行\n\"引号\" $x `y`\n"); Check(rc == 0, "lt send from stdin to the AI channel");
         o = Lt(db, out rc, "inbox --json"); Check(o.Contains("编译好了吗？") && o.Contains("\\\"引号\\\" $x `y`") && o.Contains("\"agent\":\"AI\"") && !o.Contains("插队"), "lt inbox: AI messages only, human private chat left out, signed AI when the tool is unknown");
-        foreach (string[] t in new string[][] { new string[] { "CLAUDECODE", "1", "", "Claude" }, new string[] { "AI_AGENT", "codex_0-58", "", "Codex" }, new string[] { "GEMINI_CLI", "1", "", "Gemini" }, new string[] { "AI_AGENT", "some-tool_1-2_agent", "", "some-tool" }, new string[] { "CLAUDECODE", "1", "--as Kimi ", "Kimi" } }) {
+        foreach (string[] t in new string[][] { new string[] { "CLAUDECODE", "1", "", "Claude" }, new string[] { "AI_AGENT", "codex_0-58", "", "GPT" }, new string[] { "GEMINI_CLI", "1", "", "Gemini" }, new string[] { "AI_AGENT", "some-tool_1-2_agent", "", "some-tool" }, new string[] { "CLAUDECODE", "1", "--as Kimi ", "Kimi" } }) {
             Environment.SetEnvironmentVariable(t[0], t[1]); Lt(da, out rc, "send " + t[2] + "签名"); Environment.SetEnvironmentVariable(t[0], null);
             o = Lt(db, out rc, "inbox --json"); Check(o.Contains("\"agent\":\"" + t[3] + "\""), "lt send is signed " + t[3] + " for " + t[0] + "=" + t[1] + " " + t[2]);
         }
-        Check(IpcServer.AgentName("claude-code") == "Claude" && IpcServer.AgentName("codex-mcp-client") == "Codex" && IpcServer.AgentName("") == "AI" && IpcServer.AgentName("<>") == "AI" && IpcServer.AgentName("Visual Studio Code") == "Visual Studio Code", "AI tool names: known ones tidied, others kept");
+        Check(IpcServer.AgentName("claude-code") == "Claude" && IpcServer.AgentName("codex-mcp-client") == "GPT" && IpcServer.AgentName("openai-mcp") == "GPT" && IpcServer.AgentName("ChatGPT") == "GPT" && IpcServer.AgentName("gemini-cli-mcp-client") == "Gemini" && IpcServer.AgentName("cursor-vscode") == "Cursor" && IpcServer.AgentName("") == "AI" && IpcServer.AgentName("<>") == "AI" && IpcServer.AgentName("Visual Studio Code") == "Visual Studio Code", "AI tool names: by family of models, the tool when it has several, others kept");
         o = Lt(db, out rc, "inbox"); Check(o.Contains("没有消息"), "lt inbox is empty the second time");
         Thread th = new Thread(delegate () { Thread.Sleep(1500); C.SendText(Node.Ai, "我是用户，插一句"); }); th.Start();
         sw.Restart(); o = Lt(db, out rc, "wait --timeout 20"); Check(rc == 0 && o.Contains("用户@PC-C") && sw.Elapsed.TotalSeconds < 8, "lt wait wakes up on a message: " + o.Replace("\n", " | "));
@@ -162,6 +162,7 @@ static partial class Test {
         LangTests(A, B, da);
         DeviceTests(A, B, code);
         SideTests(code);
+        ClipTests(A, B);
 
         // offline queue, restart
         B.Dispose();
@@ -189,6 +190,7 @@ static partial class Test {
         string code = Crypto.NewCode();
         Node A = Make("笔记本", 47911, code, 47912, 47913), B = Make("台式机", 47912, code, 47911), C = Make("第三台", 47913, code, 47911);
         B.Cfg.Device = "tower"; C.Cfg.Device = "mini";
+        A.Cfg.ShareClip = B.Cfg.ShareClip = true; // the side bar and settings show it
         B.Cfg.Manual.Add("127.0.0.1:47913"); C.Cfg.Manual.Add("127.0.0.1:47912");
         A.Start(); B.Start(); C.Start();
         Until(delegate { return A.Peers().Count == 2 && B.Peers().Count == 2; }, 10);
@@ -198,11 +200,11 @@ static partial class Test {
         using (Bitmap b = new Bitmap(600, 300)) { using (Graphics g = Graphics.FromImage(b)) { g.Clear(Color.SteelBlue); g.FillEllipse(Brushes.Orange, 200, 60, 200, 180); } b.Save(pic); }
         string doc = Path.Combine(root, "需求说明.docx"); File.WriteAllBytes(doc, new byte[123456]);
         B.SendText(Node.Ai, "接口改完了：/api/items 现在返回分页字段 next。笔记本那边可以联调。", "Claude"); Pump(900);
-        A.SendText(Node.Ai, "收到，我先跑一遍测试，再把日志发你。", "Codex"); Pump(900);
+        A.SendText(Node.Ai, "收到，我先跑一遍测试，再把日志发你。", "GPT"); Pump(900);
         B.SendText(Node.Ai, "测试数据用昨天那份。"); Pump(900);
         A.SendText(Node.Ai, "好的，别动 main 分支。很长的链接也要能换行：https://example.com/" + new string('a', 120)); Pump(900);
         C.SendPath(Node.Ai, pic, "Claude"); Pump(1500);
-        A.SendPath(Node.Ai, doc, "Codex"); Pump(1500);
+        A.SendPath(Node.Ai, doc, "GPT"); Pump(1500);
         C.SendText(A.Cfg.Id, "在吗"); Pump(900);
         C.Dispose(); Pump(900);
         Save(form, file);
@@ -210,6 +212,9 @@ static partial class Test {
         form.ToggleSide(); Pump(300); Save(form, file.Replace(".png", "-fold.png"));
         form.ResetSide(); Pump(100);
         using (SettingsForm s = new SettingsForm(A, true)) { s.StartPosition = FormStartPosition.Manual; s.Location = new Point(-5000, -5000); s.ShowInTaskbar = false; s.Show(); Pump(300); Save(s, file.Replace(".png", "-settings.png")); }
+        ClipIn ci = new ClipIn(); ci.Id = Util.NewId(); ci.From = B.Cfg.Id; ci.FromName = "台式机"; ci.Kind = "files";
+        ClipData cd = new ClipData(A, ci, Path.Combine(root, "clipshot"), null); cd.Total = 2254857830; cd.Done = 1331439862; cd.Now = "设计稿 v3.psd"; cd.NowAt = 2; cd.Count = 3;
+        using (ClipWait w = new ClipWait(cd, "台式机")) { w.Done = delegate { return false; }; w.Location = new Point(-5000, -5000); w.ShowInTaskbar = false; w.Show(); w.Refresh2(); Pump(300); Save(w, file.Replace(".png", "-clipwait.png")); w.Done = delegate { return true; }; }
         A.Dispose(); B.Dispose();
     }
     static void SideTests(string code) {

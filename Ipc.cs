@@ -107,8 +107,9 @@ public class IpcServer {
     }
     static string Agent(Dictionary<string, object> q) { string a = Util.Str(q, "agent").Trim(); return a.Length == 0 ? "AI" : Util.Cut(a, 20); }
 
-    // The name shown on messages from an AI tool, from what it calls itself ("claude-code_2-1", "codex-mcp-client", ...). "AI" when it says nothing.
-    static readonly string[] Known = { "claude", "Claude", "codex", "Codex", "gemini", "Gemini", "copilot", "Copilot", "cursor", "Cursor", "qwen", "Qwen", "kimi", "Kimi", "deepseek", "DeepSeek", "opencode", "OpenCode", "cline", "Cline", "trae", "Trae" };
+    // The name shown on messages from an AI tool, from what it calls itself ("claude-code_2-1", "codex-mcp-client", ...): the family of models
+    // behind it when the tool belongs to one, the tool itself when it runs models of several. "AI" when it says nothing.
+    static readonly string[] Known = { "claude", "Claude", "codex", "GPT", "openai", "GPT", "chatgpt", "GPT", "gpt", "GPT", "gemini", "Gemini", "qwen", "Qwen", "kimi", "Kimi", "deepseek", "DeepSeek", "copilot", "Copilot", "cursor", "Cursor", "opencode", "OpenCode", "cline", "Cline", "trae", "Trae" };
     public static string AgentName(string raw) {
         string s = (raw ?? "").Trim(), l = s.ToLowerInvariant();
         for (int i = 0; i < Known.Length; i += 2) if (l.Contains(Known[i])) return Known[i + 1];

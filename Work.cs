@@ -19,7 +19,7 @@ using System.Threading;
 namespace LanTalk {
 
 public partial class Node {
-    public const string Version = "0.2.3";
+    public const string Version = "0.2.4";
     const int MaxShells = 8, ShellIdleMinutes = 120, MaxConns = 48;
 
     // ---- sessions: one PowerShell per name that remembers folder, variables and environment ----
