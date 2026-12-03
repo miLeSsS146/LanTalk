@@ -59,8 +59,8 @@ static partial class Test {
         o = LtErr(da, out rc, "run --to PC-B -", "'中文' )"); Check(rc == 1 && Err.Contains("中文"), "control: a syntax error is readable");
         o = LtErr(da, out rc, "run --to PC-B --json --ascii -", "'中文'"); Check(rc == 0 && o.Contains("\"code\":0") && o.Contains("\\u4e2d") && o.All(delegate (char c) { return c < 128; }), "control: --json --ascii");
         ChatMsg ma = A.History(ib, 1)[0], mb = B.History(ia, 1)[0];
-        Check(ma.Kind == "run" && mb.Kind == "run" && mb.Text == "'中文'" && mb.Error.StartsWith("退出码 0") && mb.Agent == "Claude", "control: recorded in the chat of both PCs");
-        o = Lt(db, out rc, "inbox"); Check(!o.Contains("中文'"), "control: records stay out of the Claude inbox");
+        Check(ma.Kind == "run" && mb.Kind == "run" && mb.Text == "'中文'" && mb.Error.StartsWith("退出码 0") && mb.Agent == "AI", "control: recorded in the chat of both PCs");
+        o = Lt(db, out rc, "inbox"); Check(!o.Contains("中文'"), "control: records stay out of the AI inbox");
         o = LtErr(da, out rc, "run --to PC-B -", "[Console]::Out.Write('x' * 6000000)"); Check(rc == 0 && o.Length <= 4 * 1024 * 1024 && o.Length > 1000000 && Err.Contains("输出太长"), "control: huge output is cut, not endless (" + o.Length + ")");
 
         // stopping

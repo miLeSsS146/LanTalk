@@ -58,7 +58,7 @@ public static class CapLook {
     public static string Doing(string op) {
         switch (op) {
             case "bg": return Lang.T("后台任务", "background job");
-            case "claude": return Lang.T("派活给 Claude", "work for Claude");
+            case "claude": return Lang.T("派活给 Claude Code", "work for Claude Code");
             case "shell": return Lang.T("会话命令", "command in a session");
             case "tunnel": return Lang.T("打开端口", "forwarded port");
             case "update": return Lang.T("更新 LanTalk", "update LanTalk");
@@ -151,7 +151,7 @@ public class ControlForm : Form {
         FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = MinimizeBox = false; StartPosition = FormStartPosition.CenterParent; ShowInTaskbar = false;
         int y = Theme.S(12);
         Add(Line(Lang.T("允许 {0} 控制这台电脑？", "Let {0} control this PC?", p.Name), Theme.Greeting, Theme.Text, 17, ref y, 46));
-        Add(Line(Lang.T("指 {0} 上的 Claude（或人）。能做什么，由你一项一项定。", "That is Claude (or a person) on {0}. You decide what it may do, one by one.", p.Name), Theme.Small, Theme.Dim, 21, ref y, 24));
+        Add(Line(Lang.T("指 {0} 上的 AI（或人）。能做什么，由你一项一项定。", "That is an AI (or a person) on {0}. You decide what it may do, one by one.", p.Name), Theme.Small, Theme.Dim, 21, ref y, 24));
         y += Theme.S(10);
         presets = Chips(new string[] { Lang.T("不允许", "Nothing"), Lang.T("只看", "View only"), Lang.T("每次询问", "Ask every time"), Lang.T("全部允许", "Everything") }, 24, 490, y, 38);
         for (int i = 0; i < 4; i++) { int k = i; presets[i].Click += delegate { for (int c = 0; c < rows.Length; c++) rows[c].Value = Presets[k][c]; Refreshed(); }; presets[i].Enabled = i == 0 || key != null; }
@@ -272,7 +272,7 @@ public class AskForm : Form {
             case "put": return Lang.T("{0} 想往这里写一个文件", "{0} wants to write a file here", pc);
             case "edit": return Lang.T("{0} 想修改这里的一个文件", "{0} wants to edit a file here", pc);
             case "push": return Lang.T("{0} 想同步这里的一个文件夹", "{0} wants to sync a folder here", pc);
-            case "claude": return Lang.T("{0} 想让这里的 Claude 干活", "{0} has work for the Claude here", pc);
+            case "claude": return Lang.T("{0} 想让这里的 Claude Code 干活", "{0} has work for the Claude Code here", pc);
             case "tunnel": return Lang.T("{0} 想连这里的一个端口", "{0} wants to use a port here", pc);
             case "input": return Lang.T("{0} 想用这台电脑的鼠标和键盘", "{0} wants to use the mouse and keyboard", pc);
             case "update": return Lang.T("{0} 想更新这里的 LanTalk", "{0} wants to update LanTalk here", pc);

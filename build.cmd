@@ -1,5 +1,5 @@
 @echo off
-rem Builds LanTalk.exe (app) and lt.exe (command line for Claude Code) with the compiler that ships with Windows.
+rem Builds LanTalk.exe (app) and lt.exe (command line for AI tools) with the compiler that ships with Windows.
 cd /d "%~dp0"
 set CSC=%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe
 set WPF=%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\WPF

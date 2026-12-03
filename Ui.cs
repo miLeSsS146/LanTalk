@@ -428,7 +428,7 @@ public class MainForm : Form {
     // ---- conversations ----
     void RefreshList() {
         List<Conv> l = new List<Conv>();
-        Conv ai = new Conv(); ai.Id = Node.Ai; ai.Title = Lang.T("Claude 协作", "Claude channel"); ai.Online = true; l.Add(ai);
+        Conv ai = new Conv(); ai.Id = Node.Ai; ai.Title = Lang.T("AI 协作", "AI channel"); ai.Online = true; l.Add(ai);
         Conv all = new Conv(); all.Id = Node.All; all.Title = Lang.T("所有电脑", "All PCs"); all.Online = true; l.Add(all);
         foreach (Peer p in node.Peers().OrderBy(delegate (Peer x) { return x.Name; })) { Conv c = new Conv(); c.Id = p.Id; c.Title = p.Name; c.Device = p.Device; c.Online = p.Online; l.Add(c); }
         ai.Caption = Lang.T("频道", "Channels");
@@ -456,7 +456,7 @@ public class MainForm : Form {
         if (c == null) return;
         int on = node.Peers().Count(delegate (Peer p) { return p.Online; });
         title.Text = c.Title;
-        title.Sub = c.Id == Node.Ai ? Lang.T("各电脑的 Claude Code 在这里交流，你也可以发言 · {0} 台在线", "Where Claude Code on your PCs talks. You can join in · {0} online", on)
+        title.Sub = c.Id == Node.Ai ? Lang.T("各电脑上的 AI 在这里交流，你也可以发言 · {0} 台在线", "Where the AI on your PCs talks. You can join in · {0} online", on)
             : c.Id == Node.All ? Lang.T("{0} 台在线", "{0} online", on) : c.Online ? Lang.T("在线", "Online") : Lang.T("离线，消息会在对方上线后送达", "Offline. Messages arrive when it is back");
         input.Hint = Lang.T("发消息到 {0}", "Message {0}", c.Title);
         bool group = Node.IsGroup(c.Id);

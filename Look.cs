@@ -83,7 +83,7 @@ public static class Theme {
                 }
         return devices[kind] = p;
     }
-    // The sign of the Claude channel: a command prompt.
+    // The sign of the AI channel: a command prompt.
     public static void DrawPrompt(Graphics g, Rectangle r, Color c) {
         using (Pen p = new Pen(c, r.Width * .058f)) {
             p.StartCap = p.EndCap = LineCap.Round; p.LineJoin = LineJoin.Round;

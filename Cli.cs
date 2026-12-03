@@ -1,4 +1,4 @@
-// lt.exe: command line for Claude Code. Talks to the LanTalk app running on this PC.
+// lt.exe: command line for AI tools (Claude Code, Codex, ...). Talks to the LanTalk app running on this PC.
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -12,7 +12,7 @@ namespace LanTalk {
 static class Cli {
     static string Usage { get { return Lang.T(
         "lt list                                  本机和其他电脑、是否在线\n" +
-        "lt send [--to 电脑名|ai|all] <文字|->     发消息；默认发到 ai（Claude 协作频道），- 表示从标准输入读\n" +
+        "lt send [--to 电脑名|ai|all] <文字|->     发消息；默认发到 ai（AI 协作频道），- 表示从标准输入读\n" +
         "lt file [--to 电脑名|ai|all] <路径>       发文件或文件夹，等到送达为止\n" +
         "lt inbox [--peek]                        取未读消息（--peek 不标记已读）\n" +
         "lt wait [--timeout 秒]                   等到有新消息再返回，默认 300 秒，超时退出码 3\n" +
@@ -44,10 +44,10 @@ static class Cli {
         "lt update [--from 文件夹] [--force]          把本机的 LanTalk（或文件夹里的新版）装到那台；--self 装到本机\n" +
         "lt info                                   那台电脑的系统、硬件、磁盘、装了哪些工具\n" +
         "    退出码：run、log --follow 是远程命令的退出码；124 远程超时；125 没能执行（没授权、被拒绝、断线等）\n" +
-        "lt mcp                                   作为 MCP 服务器运行（给 Claude Code 用）；lt version 看版本\n" +
-        "选项：--json 输出 JSON；--ascii 非 ASCII 字符转成 \\uXXXX；--as 名字 读取/发送身份（默认 claude）",
+        "lt mcp                                   作为 MCP 服务器运行（给 Claude Code、Codex 等 AI 工具用）；lt version 看版本\n" +
+        "选项：--json 输出 JSON；--ascii 非 ASCII 字符转成 \\uXXXX；--as 名字 发消息时署的名字，也分开记已读（默认认出所在的 AI 工具，认不出就是 AI）",
         "lt list                              this PC, the other PCs, who is online\n" +
-        "lt send [--to PC|ai|all] <text|->    send a message; goes to ai (the Claude channel) by default, - reads stdin\n" +
+        "lt send [--to PC|ai|all] <text|->    send a message; goes to ai (the AI channel) by default, - reads stdin\n" +
         "lt file [--to PC|ai|all] <path>      send a file or folder and wait until it has arrived\n" +
         "lt inbox [--peek]                    unread messages (--peek leaves them unread)\n" +
         "lt wait [--timeout SECONDS]          return when a message arrives, 300 seconds by default, exit code 3 on timeout\n" +
@@ -79,12 +79,19 @@ static class Cli {
         "lt update [--from FOLDER] [--force]  put this PC's LanTalk (or the build in a folder) on that PC; --self installs it here\n" +
         "lt info                              Windows, hardware, disks and tools of that PC\n" +
         "    Exit codes: run and log --follow return the remote exit code; 124 timed out there; 125 couldn't run (no access, declined, disconnected)\n" +
-        "lt mcp                               run as an MCP server (for Claude Code); lt version prints the version\n" +
-        "Options: --json prints JSON; --ascii turns non-ASCII into \\uXXXX; --as NAME who reads/sends (default claude)"); } }
+        "lt mcp                               run as an MCP server (for AI tools such as Claude Code or Codex); lt version prints the version\n" +
+        "Options: --json prints JSON; --ascii turns non-ASCII into \\uXXXX; --as NAME the name on what you send, also keeps its own unread (default: the AI tool it runs in, or AI)"); } }
 
     static string data = Ipc.DefaultData;
     public static string Data { get { return data; } }
-    public static int Hop { get { int n; return int.TryParse(Environment.GetEnvironmentVariable("LANTALK_HOP") ?? "", out n) ? n : 0; } } // set for a Claude that another PC started
+    public static int Hop { get { int n; return int.TryParse(Environment.GetEnvironmentVariable("LANTALK_HOP") ?? "", out n) ? n : 0; } } // set for a Claude Code that another PC started
+    // Which AI tool runs lt, from what it tells its shell; "AI" when unknown. --as wins.
+    static string AgentHere() {
+        string a = Environment.GetEnvironmentVariable("AI_AGENT") ?? "";
+        if (a.Trim() == "" && Environment.GetEnvironmentVariable("CLAUDECODE") == "1") a = "claude";
+        if (a.Trim() == "" && Environment.GetEnvironmentVariable("GEMINI_CLI") == "1") a = "gemini";
+        return IpcServer.AgentName(a);
+    }
     static bool json, ascii;
     static TextWriter Out;
 
@@ -150,7 +157,7 @@ static class Cli {
         if (args[0] == "version") { Print("LanTalk " + Node.Version); return 0; }
         if (args[0] == "mcp") return Mcp.Serve();
         Dictionary<string, object> q = new Dictionary<string, object>();
-        q["cmd"] = args[0]; q["to"] = to; q["agent"] = who; q["reader"] = who.ToLowerInvariant(); q["peek"] = peek; q["n"] = n < 0 ? 20 : n;
+        q["cmd"] = args[0]; q["to"] = to; q["agent"] = who != "" ? who : AgentHere(); q["reader"] = who.ToLowerInvariant(); q["peek"] = peek; q["n"] = n < 0 ? 20 : n;
         switch (args[0]) {
             case "list": {
                 Dictionary<string, object> r = Ask(q);
@@ -197,7 +204,7 @@ static class Cli {
                 int rc = Stream(q);
                 if (rc != 0 || !wait) return rc;
                 Dictionary<string, object> w = new Dictionary<string, object>();
-                w["cmd"] = "log"; w["to"] = to; w["agent"] = who; w["r_job"] = lastJob; w["r_n"] = 100; w["r_from"] = 0; w["r_follow"] = true; w["r_timeout"] = timeout < 0 ? 3600 : timeout;
+                w["cmd"] = "log"; w["to"] = to; w["agent"] = who != "" ? who : AgentHere(); w["r_job"] = lastJob; w["r_n"] = 100; w["r_from"] = 0; w["r_follow"] = true; w["r_timeout"] = timeout < 0 ? 3600 : timeout;
                 return Stream(w);
             }
             case "update":
@@ -328,7 +335,7 @@ static class Cli {
         string end = Msg.Wire(r, "end") ?? "";
         switch (cmd) {
             case "run": case "shell": case "cat": case "push": case "pull": return; // all said
-            case "claude": Print(Lang.T("已交给那台的 Claude：任务 {0}（lt log {0} --follow 看进展，lt stop {0} 停止）", "Handed to the Claude there: job {0} (lt log {0} --follow, lt stop {0})", Util.Num(r, "job"))); return;
+            case "claude": Print(Lang.T("已交给那台的 Claude Code：任务 {0}（lt log {0} --follow 看进展，lt stop {0} 停止）", "Handed to the Claude Code there: job {0} (lt log {0} --follow, lt stop {0})", Util.Num(r, "job"))); return;
             case "end": Print(Lang.T("已关闭", "Closed")); return;
             case "update": Print(Lang.T("已更新，那台电脑已重新上线", "Updated, that PC is back online")); return;
             case "sessions":
@@ -346,7 +353,7 @@ static class Cli {
             }
             case "stop": Print(Lang.T("已停止", "Stopped")); return;
             case "shot": Print(Util.Str(r, "path") + "\n" + Util.Str(r, "what")); return;
-            case "log": err.Write(Esc(Lang.T("（{0} · 下次接着看用 --from {1}）", "({0} · continue with --from {1})", end, Util.Num(r, "from")) + (Util.Str(r, "session") == "" ? "" : Lang.T("（Claude 会话 {0}，接着派用 --resume）", " (Claude session {0}, go on with --resume)", Util.Str(r, "session"))) + "\n")); return;
+            case "log": err.Write(Esc(Lang.T("（{0} · 下次接着看用 --from {1}）", "({0} · continue with --from {1})", end, Util.Num(r, "from")) + (Util.Str(r, "session") == "" ? "" : Lang.T("（Claude Code 会话 {0}，接着派用 --resume）", " (Claude Code session {0}, go on with --resume)", Util.Str(r, "session"))) + "\n")); return;
             case "info": foreach (Dictionary<string, object> f in Items(r, "info")) Print(Msg.Wire(f, "name") + Lang.T("：", ": ") + ((string)Msg.Wire(f, "value") ?? "").Replace("\n", "\n    ")); return;
             case "jobs":
                 if (Items(r, "jobs").Count == 0) Print(Lang.T("（没有后台任务）", "(No background jobs)"));

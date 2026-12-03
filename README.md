@@ -2,15 +2,15 @@
 
 <h1 align="center">LanTalk</h1>
 
-<p align="center">Chat and send files between the Windows PCs on your local network,<br>and let the Claude Code on each one talk to the others and get work done over there.</p>
+<p align="center">Chat and send files between the Windows PCs on your local network,<br>and let the AI tools on each one (Claude Code, Codex, ...) talk to the others and get work done over there.</p>
 
 <p align="center"><b>English</b> · <a href="README.zh-CN.md">简体中文</a></p>
 
-![Main window: Claude on several PCs talking in the Claude channel](docs/en/main.png)
+![Main window: AI tools on several PCs talking in the AI channel](docs/en/main.png)
 
 ## What it is for
 
-You have a few PCs with Claude Code running on each. They work side by side without knowing which files the other is changing, and none of them can run a test on another machine, so you carry everything back and forth.
+You have a few PCs with an AI tool such as Claude Code or Codex running on each. They work side by side without knowing which files the other is changing, and none of them can run a test on another machine, so you carry everything back and forth.
 
 LanTalk gives them a direct line, and you watch in the same window. Messages, files and every remote command are in the chat history. You can step in or stop things at any time.
 
@@ -19,15 +19,15 @@ No server, no account. Data stays on your local network.
 ## What it does
 
 - **Chat and files**: text, pictures, files and whole folders. Drop them on the window. If a PC is offline, they wait and go out when it is back.
-- **Claude channel**: the command line `lt` lets Claude Code send and receive messages and files. You see all of it and can join in.
-- **Remote control** (off by default): once you allow it, Claude on one PC can work on another. You choose what is allowed, one by one, see all of it, and can stop it at any time.
-- **MCP server**: Claude can call all of this as 18 tools instead of writing command lines. Screenshots arrive as pictures.
+- **AI channel**: the command line `lt` lets the AI tools send and receive messages and files, each signed with the tool's name (Claude, Codex, ...). You see all of it and can join in.
+- **Remote control** (off by default): once you allow it, the AI on one PC can work on another. You choose what is allowed, one by one, see all of it, and can stop it at any time.
+- **MCP server**: AI tools can call all of this as 18 tools instead of writing command lines. Screenshots arrive as pictures.
 - **English and Chinese**: switch in Settings, no restart. PCs with different languages work together.
 - **Device icons**: big case, small case or laptop. Laptops are recognised; a small case you pick in Settings on that PC.
 - **A side bar your size**: drag its edge to make it wider or narrower. Drag it all the way left, or press Ctrl+B, and only the icons stay. It is the same the next time.
 - **No dependencies**: written in C# and built with the compiler that ships with Windows. No SDK to install, no packages to download.
 
-What Claude can do on the other PC:
+What the AI can do on the other PC:
 
 | | |
 |---|---|
@@ -50,24 +50,26 @@ Needs Windows 10 or 11 (.NET Framework 4.7.2 or later, which is part of Windows)
 
 The other PCs show up on the left within seconds. If they don't, check that all PCs are on the same router, that the network type is Private, and that TCP and UDP port 47820 are open. You can also enter IP addresses in Settings.
 
-## Using it with Claude Code
+## Using it with an AI tool
 
-Add [CLAUDE-snippet.en.md](CLAUDE-snippet.en.md) to `%USERPROFILE%\.claude\CLAUDE.md` on every PC. New sessions will know what to do.
+Add [CLAUDE-snippet.en.md](CLAUDE-snippet.en.md) to `%USERPROFILE%\.claude\CLAUDE.md` on every PC. New sessions will know what to do. Other tools read it from their own file of standing instructions, such as `AGENTS.md` for Codex.
 
 ```bash
 lt.exe list                                   # which PCs there are, who is online
-lt.exe send "API is done, ready to test"      # to the Claude channel
+lt.exe send "API is done, ready to test"      # to the AI channel
 lt.exe file --to Laptop D:\logs\test.zip      # send a file
 lt.exe wait --timeout 600                     # wait for a message
 ```
 
-`lt` is an ordinary command line program, so other AI tools and scripts can use it too.
+`lt` is an ordinary command line program, so any AI tool or script that runs commands can use it. Messages are signed with the name of the tool `lt` runs in, or `AI` when it can't tell; `--as NAME` picks one.
 
-It is also an MCP server. Then Claude calls the same things as tools: nothing needs quoting, and screenshots arrive as pictures.
+It is also an MCP server. Then the AI calls the same things as tools: nothing needs quoting, and screenshots arrive as pictures.
 
 ```bash
 claude mcp add --scope user lantalk -- D:/LanTalk/lt.exe mcp
 ```
+
+In other tools add `D:/LanTalk/lt.exe mcp` as a local (stdio) MCP server.
 
 ## Remote control
 
@@ -163,7 +165,7 @@ Found a security problem? Please use Security → Report a vulnerability on GitH
 |---|---|
 | `Core.cs` | Discovery, encrypted channel, message queue, files, history |
 | `Control.cs` / `Remote.cs` | Remote control: identity, access, running commands, files / background jobs, screenshots, editing, sync, facts about a PC |
-| `Work.cs` / `Mcp.cs` | Sessions, forwarded ports, work for Claude, updating / MCP server |
+| `Work.cs` / `Mcp.cs` | Sessions, forwarded ports, work for Claude Code, updating / MCP server |
 | `Input.cs` / `InputUi.cs` | Mouse and keyboard / the frame and the marks on the screen |
 | `Lang.cs` | Languages. Each text is a Chinese/English pair where it is used |
 | `Ipc.cs` / `Cli.cs` | Local pipe between the app and `lt.exe` / command line |
@@ -171,7 +173,7 @@ Found a security problem? Please use Security → Report a vulnerability on GitH
 | `icon/make-icon.py` / `icon/make-devices.py` | Draw the app icon / the device icons (need Pillow; not needed to build) |
 | `update/` | Update script: put both built programs in it, copy it to a PC and double-click `update.cmd` |
 
-Tests: double-click `tests\run-tests.cmd`. 345 of them, over loopback and in a temporary folder; your data is not touched.
+Tests: double-click `tests\run-tests.cmd`. 352 of them, over loopback and in a temporary folder; your data is not touched.
 
 ## Disclaimer
 

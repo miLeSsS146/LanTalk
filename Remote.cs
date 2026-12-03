@@ -42,7 +42,7 @@ public partial class Node {
         string path = Util.Str(b, "path"), cwd = Util.Str(b, "cwd"), into = local == null ? "" : "\n" + Lang.T("存到 {0}", "into {0}", local);
         switch (op) {
             case "bg": return (b.ContainsKey("job") ? Lang.T("后台任务 {0}", "Background job {0}", Util.Num(b, "job")) : Lang.T("后台任务", "Background job")) + "\n" + (cwd != "" ? "[" + cwd + "]\n" : "") + Util.Str(b, "cmd");
-            case "claude": return (b.ContainsKey("job") ? Lang.T("派活给 Claude · 任务 {0}", "Work for Claude · job {0}", Util.Num(b, "job")) : Lang.T("派活给 Claude", "Work for Claude")) + "\n" + (cwd != "" ? "[" + cwd + "]\n" : "") + (Util.Str(b, "mode") != "" ? "(" + Util.Str(b, "mode") + ")\n" : "") + Util.Str(b, "cmd");
+            case "claude": return (b.ContainsKey("job") ? Lang.T("派活给 Claude Code · 任务 {0}", "Work for Claude Code · job {0}", Util.Num(b, "job")) : Lang.T("派活给 Claude Code", "Work for Claude Code")) + "\n" + (cwd != "" ? "[" + cwd + "]\n" : "") + (Util.Str(b, "mode") != "" ? "(" + Util.Str(b, "mode") + ")\n" : "") + Util.Str(b, "cmd");
             case "shell": return Lang.T("[会话 {0}]", "[session {0}]", Util.Str(b, "session")) + (cwd != "" ? " [" + cwd + "]" : "") + "\n" + Util.Str(b, "cmd");
             case "tunnel": return Lang.T("打开端口 {0}", "Open port {0}", Util.Num(b, "port"));
             case "update": return Lang.T("更新 LanTalk", "Update LanTalk") + (local != null ? "\n" + Lang.T("来自 {0}", "from {0}", local) : "");

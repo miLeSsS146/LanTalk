@@ -256,7 +256,7 @@ public class PermanentException : Exception {
 
 public partial class Node : IDisposable {
     public const int DefaultPort = 47820, MaxText = 100000, MaxFiles = 20000;
-    public const string All = "all", Ai = "ai";   // everyone | the Claude collaboration channel
+    public const string All = "all", Ai = "ai";   // everyone | the channel where the AI tools on the PCs work together
     const int Chunk = 256 * 1024;
 
     public readonly object L = new object();
@@ -512,7 +512,7 @@ public partial class Node : IDisposable {
     public Peer Find(string id) { lock (L) return Cfg.Peers.Find(delegate (Peer p) { return p.Id == id; }); }
     long lastSeq;
     long NextSeq() { lastSeq = Math.Max(lastSeq + 1, Util.Now()); return lastSeq; } // caller holds L
-    // What the local Claude should see: the Claude channel, plus anything another PC's Claude sent here directly.
+    // What the AI here should see: the AI channel, plus anything another PC's AI sent here directly.
     public List<ChatMsg> Inbox(long after) {
         lock (L) return history.Values.SelectMany(delegate (List<ChatMsg> l) { return l; })
             .Where(delegate (ChatMsg m) { return m.From != Cfg.Id && m.Kind != "run" && m.State == "ok" && m.Seq > after && (m.Conv == Ai || !string.IsNullOrEmpty(m.Agent)); })

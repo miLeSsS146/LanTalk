@@ -1,4 +1,4 @@
-// Local bridge between the running LanTalk app and lt.exe (the command line Claude Code uses).
+// Local bridge between the running LanTalk app and lt.exe (the command line AI tools such as Claude Code use).
 // A named pipe only the current Windows user can open; one JSON request, one JSON reply.
 using System;
 using System.Collections.Generic;
@@ -105,7 +105,17 @@ public class IpcServer {
         }
         throw Lang.Err("未知命令", "unknown command");
     }
-    static string Agent(Dictionary<string, object> q) { string a = Util.Str(q, "agent").Trim(); return a.Length == 0 ? "Claude" : Util.Cut(a, 20); }
+    static string Agent(Dictionary<string, object> q) { string a = Util.Str(q, "agent").Trim(); return a.Length == 0 ? "AI" : Util.Cut(a, 20); }
+
+    // The name shown on messages from an AI tool, from what it calls itself ("claude-code_2-1", "codex-mcp-client", ...). "AI" when it says nothing.
+    static readonly string[] Known = { "claude", "Claude", "codex", "Codex", "gemini", "Gemini", "copilot", "Copilot", "cursor", "Cursor", "qwen", "Qwen", "kimi", "Kimi", "deepseek", "DeepSeek", "opencode", "OpenCode", "cline", "Cline", "trae", "Trae" };
+    public static string AgentName(string raw) {
+        string s = (raw ?? "").Trim(), l = s.ToLowerInvariant();
+        for (int i = 0; i < Known.Length; i += 2) if (l.Contains(Known[i])) return Known[i + 1];
+        if (s.IndexOf('_') > 0) s = s.Substring(0, s.IndexOf('_'));
+        s = new string(s.Where(delegate (char c) { return char.IsLetterOrDigit(c) || c == '-' || c == ' ' || c == '.'; }).ToArray()).Trim();
+        return s.Length == 0 ? "AI" : Util.Cut(s, 20);
+    }
 
     string Target(string to) {
         if (to == "" || to == Node.Ai) return Node.Ai;
@@ -125,7 +135,7 @@ public class IpcServer {
             channel = Node.IsGroup(m.Conv) ? m.Conv : "direct", kind = m.Kind, text = m.Text, path = m.Kind == "file" ? m.Path ?? "" : "", state = m.State };
     }
     object Inbox(string reader, bool peek) {
-        if (reader == "") reader = "claude";
+        if (reader == "") reader = "claude"; // the key of this PC's AI since the start; kept so unread messages stay unread
         lock (cursorLock) {
             Dictionary<string, object> c = new Dictionary<string, object>();
             if (File.Exists(cursorFile)) try { c = Util.FromJson<Dictionary<string, object>>(File.ReadAllText(cursorFile, Encoding.UTF8)); } catch (ArgumentException) { }

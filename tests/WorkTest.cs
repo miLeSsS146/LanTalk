@@ -97,7 +97,7 @@ static partial class Test {
         string gotArgs = File.ReadAllText(Path.Combine(work, "args.txt"));
         Check(File.ReadAllText(said, Encoding.UTF8).Contains("修一下 \"测试\" $x") && gotArgs.Contains("-p --output-format stream-json --verbose --permission-mode acceptEdits") && gotArgs.Contains("hop=1"), "claude: gets the task as written: " + gotArgs.Trim());
         o = lt("claude --cwd \"" + work + "\" --resume " + sid + " --wait go", null); Check(rc == 0 && File.ReadAllText(Path.Combine(work, "args.txt")).Contains("--resume " + sid), "claude: goes on with a session");
-        Check(B.History(ia, 1)[0].Text.StartsWith("派活给 Claude · 任务 ") && lt("jobs", null).Contains("[Claude]"), "claude: a background job like others");
+        Check(B.History(ia, 1)[0].Text.StartsWith("派活给 Claude Code · 任务 ") && lt("jobs", null).Contains("[Claude]"), "claude: a background job like others");
         File.WriteAllText(lines, "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Not logged in · Please run /login\"}]}}\n{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"result\":\"Not logged in · Please run /login\"}\n", new UTF8Encoding(false));
         o = lt("claude --cwd \"" + work + "\" --wait go", null); Check(rc == 1 && o.Contains("claude auth login"), "claude: says when it isn't logged in (" + rc + ")");
         o = lt("claude --mode bypassPermissions go", null); Check(rc == 125 && Err.Contains("--mode"), "claude: no bypassing of permissions");
@@ -119,11 +119,12 @@ static partial class Test {
                 Dictionary<string, object> res = (Dictionary<string, object>)wait(id)["result"]; bad = Util.Flag(res, "isError");
                 return string.Join("\n", Cont(res).Select(delegate (Dictionary<string, object> c) { return Util.Str(c, "type") == "text" ? Util.Str(c, "text") : "<" + Util.Str(c, "mimeType") + " " + Util.Str(c, "data").Length + ">"; }).ToArray());
             };
-            say(new { jsonrpc = "2.0", id = 1, method = "initialize", @params = new { protocolVersion = "2025-03-26", capabilities = new { } } });
+            say(new { jsonrpc = "2.0", id = 1, method = "initialize", @params = new { protocolVersion = "2025-03-26", capabilities = new { }, clientInfo = new { name = "codex-mcp-client", version = "0.58" } } });
             Dictionary<string, object> init = (Dictionary<string, object>)wait("1")["result"]; say(new { jsonrpc = "2.0", method = "notifications/initialized" });
             Check(Util.Str(init, "protocolVersion") == "2025-03-26" && Util.Str(init, "instructions").Contains("LanTalk"), "mcp: initialize");
             say(new { jsonrpc = "2.0", id = 2, method = "tools/list" }); string list = Util.ToJson(wait("2")); Check(list.Contains("\"name\":\"screenshot\"") && list.Contains("\"name\":\"ask_claude\"") && list.Contains("\"inputSchema\"") && !Chinese(list), "mcp: tools/list, " + Regex.Matches(list, "\"inputSchema\"").Count + " tools");
             o = call("list_pcs", new { }); Check(!bad && o.Contains("online   PC-B"), "mcp: list_pcs");
+            o = call("send_message", new { pc = "PC-B", text = "mcp 打个招呼" }); Check(!bad && Until(delegate { return B.History(ia, 50).Exists(delegate (ChatMsg x) { return x.Text == "mcp 打个招呼" && x.Agent == "Codex"; }); }, 10), "mcp: messages are signed with the name the AI tool gave");
             o = call("run", new { pc = "PC-B", command = "'中文 \"引号\" $x \\ 反斜杠'\ncmd /c 'exit 3'" }); Check(!bad && o.Contains("中文 \"引号\"") && o.Contains("\\ 反斜杠") && o.Contains("exit code 3"), "mcp: run, nothing needs quoting: " + o.Replace("\n", "|"));
             call("run", new { pc = "PC-B", command = "$z = 41", session = "m" }); o = call("run", new { pc = "PC-B", command = "$z + 1", session = "m" }); Check(o.StartsWith("42"), "mcp: run in a session");
             o = call("read_file", new { pc = "PC-B", path = Path.Combine(work, "m.txt") }); Check(o.Contains("     2\ttwo"), "mcp: read_file");

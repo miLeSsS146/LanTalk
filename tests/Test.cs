@@ -59,6 +59,7 @@ static partial class Test {
 
     [STAThread] static int Main(string[] a) {
         root = a[0]; ltExe = a[1];
+        foreach (string v in new string[] { "AI_AGENT", "CLAUDECODE", "GEMINI_CLI" }) Environment.SetEnvironmentVariable(v, null); // lt signs by these; the tests set them where they look at it
         if (a.Length > 2) { Shot(a[2]); return 0; }
         Directory.CreateDirectory(root);
         string code = Crypto.NewCode();
@@ -137,8 +138,13 @@ static partial class Test {
         string o = Lt(da, out rc, "list"); Check(rc == 0 && o.Contains("[在线] PC-B"), "lt list");
         Lt(db, out rc, "inbox"); // clear what the folder test left
         o = Lt(da, out rc, "send --to PC-B \"编译好了吗？\""); Check(rc == 0 && o.StartsWith("已送达"), "lt send: " + o.Trim());
-        o = Lt(da, out rc, "send -", "多行\n\"引号\" $x `y`\n"); Check(rc == 0, "lt send from stdin to the Claude channel");
-        o = Lt(db, out rc, "inbox --json"); Check(o.Contains("编译好了吗？") && o.Contains("\\\"引号\\\" $x `y`") && o.Contains("\"agent\":\"Claude\"") && !o.Contains("插队"), "lt inbox: Claude messages only, human private chat left out");
+        o = Lt(da, out rc, "send -", "多行\n\"引号\" $x `y`\n"); Check(rc == 0, "lt send from stdin to the AI channel");
+        o = Lt(db, out rc, "inbox --json"); Check(o.Contains("编译好了吗？") && o.Contains("\\\"引号\\\" $x `y`") && o.Contains("\"agent\":\"AI\"") && !o.Contains("插队"), "lt inbox: AI messages only, human private chat left out, signed AI when the tool is unknown");
+        foreach (string[] t in new string[][] { new string[] { "CLAUDECODE", "1", "", "Claude" }, new string[] { "AI_AGENT", "codex_0-58", "", "Codex" }, new string[] { "GEMINI_CLI", "1", "", "Gemini" }, new string[] { "AI_AGENT", "some-tool_1-2_agent", "", "some-tool" }, new string[] { "CLAUDECODE", "1", "--as Kimi ", "Kimi" } }) {
+            Environment.SetEnvironmentVariable(t[0], t[1]); Lt(da, out rc, "send " + t[2] + "签名"); Environment.SetEnvironmentVariable(t[0], null);
+            o = Lt(db, out rc, "inbox --json"); Check(o.Contains("\"agent\":\"" + t[3] + "\""), "lt send is signed " + t[3] + " for " + t[0] + "=" + t[1] + " " + t[2]);
+        }
+        Check(IpcServer.AgentName("claude-code") == "Claude" && IpcServer.AgentName("codex-mcp-client") == "Codex" && IpcServer.AgentName("") == "AI" && IpcServer.AgentName("<>") == "AI" && IpcServer.AgentName("Visual Studio Code") == "Visual Studio Code", "AI tool names: known ones tidied, others kept");
         o = Lt(db, out rc, "inbox"); Check(o.Contains("没有消息"), "lt inbox is empty the second time");
         Thread th = new Thread(delegate () { Thread.Sleep(1500); C.SendText(Node.Ai, "我是用户，插一句"); }); th.Start();
         sw.Restart(); o = Lt(db, out rc, "wait --timeout 20"); Check(rc == 0 && o.Contains("用户@PC-C") && sw.Elapsed.TotalSeconds < 8, "lt wait wakes up on a message: " + o.Replace("\n", " | "));
@@ -170,7 +176,7 @@ static partial class Test {
         Check(A2.History(ib, 100).Count(delegate (ChatMsg x) { return x.State == "queued"; }) == 3, "queue survives a restart");
         B2.Start();
         Check(Until(delegate { return B2.History(ia, 100).Exists(delegate (ChatMsg x) { return x.Text == "离线消息"; }) && A2.History(ib, 100).All(delegate (ChatMsg x) { return x.Pending.Count == 0; }); }, 25), "queued text and file delivered after it comes back");
-        Check(B2.History(ia, 9999).Exists(delegate (ChatMsg x) { return x.Text == "编译好了吗？" && x.Agent == "Claude"; }), "history survives a restart");
+        Check(B2.History(ia, 9999).Exists(delegate (ChatMsg x) { return x.Text == "编译好了吗？" && x.Agent == "AI"; }), "history survives a restart");
         Check(!File.ReadAllText(Path.Combine(da, "config.json")).Contains(code), "pairing code is not stored in plain text");
         A2.Dispose(); B2.Dispose(); C.Dispose(); X.Dispose();
         Console.WriteLine(passed + " passed, " + failed + " failed");
@@ -192,11 +198,11 @@ static partial class Test {
         using (Bitmap b = new Bitmap(600, 300)) { using (Graphics g = Graphics.FromImage(b)) { g.Clear(Color.SteelBlue); g.FillEllipse(Brushes.Orange, 200, 60, 200, 180); } b.Save(pic); }
         string doc = Path.Combine(root, "需求说明.docx"); File.WriteAllBytes(doc, new byte[123456]);
         B.SendText(Node.Ai, "接口改完了：/api/items 现在返回分页字段 next。笔记本那边可以联调。", "Claude"); Pump(900);
-        A.SendText(Node.Ai, "收到，我先跑一遍测试，再把日志发你。", "Claude"); Pump(900);
+        A.SendText(Node.Ai, "收到，我先跑一遍测试，再把日志发你。", "Codex"); Pump(900);
         B.SendText(Node.Ai, "测试数据用昨天那份。"); Pump(900);
         A.SendText(Node.Ai, "好的，别动 main 分支。很长的链接也要能换行：https://example.com/" + new string('a', 120)); Pump(900);
         C.SendPath(Node.Ai, pic, "Claude"); Pump(1500);
-        A.SendPath(Node.Ai, doc, "Claude"); Pump(1500);
+        A.SendPath(Node.Ai, doc, "Codex"); Pump(1500);
         C.SendText(A.Cfg.Id, "在吗"); Pump(900);
         C.Dispose(); Pump(900);
         Save(form, file);
