@@ -70,6 +70,12 @@ static partial class Test {
         Check(r != null && !Util.Flag(r, "ok") && asks.Count == 2, "join: a malformed request is refused without asking");
         P.EndJoin(o);
 
+        // a PC on another port is still found by those on the usual one
+        List<IPEndPoint> bc = P.Broadcasts();
+        Check(bc.Count == 0 || bc.Any(delegate (IPEndPoint e) { return e.Port == Node.DefaultPort; }) && bc.Any(delegate (IPEndPoint e) { return e.Port == 47931; }), "discovery: a PC on another port also announces itself on " + Node.DefaultPort + " (" + bc.Count + " addresses)");
+        int keep = P.Cfg.Port; P.Cfg.Port = Node.DefaultPort; bool once = P.Broadcasts().All(delegate (IPEndPoint e) { return e.Port == Node.DefaultPort; }); P.Cfg.Port = keep;
+        Check(once, "discovery: on the usual port it announces itself once per network");
+
         // a joined tablet is a node like the others, shown with the tablet icon
         Node T = Make("平板节点", 47932, code, 47931); T.Cfg.Device = "tablet";
         P.Cfg.Manual.Add("127.0.0.1:47932");

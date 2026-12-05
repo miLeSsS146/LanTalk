@@ -192,7 +192,7 @@ Found a security problem? Please use Security → Report a vulnerability on GitH
 | `icon/make-icon.py` / `icon/make-devices.py` | Draw the app icon / the device icons (need Pillow; not needed to build) |
 | `update/` | Update script: put both built programs in it, copy it to a PC and double-click `update.cmd` |
 
-Tests: double-click `tests\run-tests.cmd`. 397 of them, over loopback and in a temporary folder; your data is not touched.
+Tests: double-click `tests\run-tests.cmd`. 399 of them, over loopback and in a temporary folder; your data is not touched.
 
 ## Disclaimer
 

@@ -192,7 +192,7 @@ lt.exe update --to 客厅主机                                   # 把本机的
 | `icon/make-icon.py` / `icon/make-devices.py` | 生成程序图标 / 设备图标（需要 Pillow，编译时不需要） |
 | `update/` | 一键更新脚本；把编译好的两个 exe 放进去，拷到目标电脑双击 `update.cmd` |
 
-跑测试：双击 `tests\run-tests.cmd`。397 项，只走本机回环，用临时目录，不碰真实数据。
+跑测试：双击 `tests\run-tests.cmd`。399 项，只走本机回环，用临时目录，不碰真实数据。
 
 ## 声明
 

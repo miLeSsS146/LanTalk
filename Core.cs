@@ -394,7 +394,9 @@ public partial class Node : IDisposable {
         if (p.Length == 2 && (!int.TryParse(p[1], out port) || port < 1 || port > 65535)) return null;
         return new IPEndPoint(a, port);
     }
-    List<IPEndPoint> Broadcasts() {
+    // Every local network's broadcast address. A PC on another port also announces itself on the usual one, or the ones
+    // there (tablets, PCs that never heard of it) never find it: everyone listens on their own port only.
+    public List<IPEndPoint> Broadcasts() {
         List<IPEndPoint> r = new List<IPEndPoint>();
         try {
             foreach (NetworkInterface n in NetworkInterface.GetAllNetworkInterfaces()) {
@@ -404,6 +406,7 @@ public partial class Node : IDisposable {
                     byte[] a = u.Address.GetAddressBytes(), m = u.IPv4Mask.GetAddressBytes();
                     for (int i = 0; i < 4; i++) a[i] |= (byte)~m[i];
                     r.Add(new IPEndPoint(new IPAddress(a), Cfg.Port));
+                    if (Cfg.Port != DefaultPort) r.Add(new IPEndPoint(new IPAddress(a), DefaultPort));
                 }
             }
         } catch (NetworkInformationException) { }
