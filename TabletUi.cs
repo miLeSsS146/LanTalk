@@ -40,13 +40,15 @@ public class PairForm : Form {
     void NewOffer() { offer = node.OfferJoin(); qr = Qr.Encode(offer.Payload); asked = null; Build(); }
     public void Ask(JoinRequest q) { if (IsDisposed) { q.Decide(false); return; } asked = q; Build(); Activate(); }
 
-    int lastSecs = -1; string lastState;
+    string lastState;
+    Label countdown;
     void Build() {
         if (IsDisposed) return;
         string state = asked != null ? "ask" : Joined != null ? "done" : offer.Used && offer.Failures >= Node.JoinTries ? "tries" : offer.Used ? "used" : DateTime.UtcNow > offer.Until ? "late" : "qr";
         int secs = (int)Math.Max(0, (offer.Until - DateTime.UtcNow).TotalSeconds);
-        if (state == lastState && (state != "qr" || secs == lastSecs)) return;
-        lastState = state; lastSecs = secs;
+        string left = Lang.T("码 {0}:{1:00} 后失效，只能用一次。", "The code expires in {0}:{1:00} and works once.", secs / 60, secs % 60);
+        if (state == lastState) { if (countdown != null && !countdown.IsDisposed) countdown.Text = left; return; } // only the clock moves: no flicker
+        lastState = state; countdown = null;
         SuspendLayout();
         foreach (Control c in Controls.Cast<Control>().ToArray()) { Controls.Remove(c); c.Dispose(); }
         int x = Theme.S(26), w = Theme.S(408), y = Theme.S(22);
@@ -61,11 +63,12 @@ public class PairForm : Form {
             };
             Controls.Add(code);
             int tx = x + Theme.S(190), tw = w - Theme.S(190);
-            Label a = Text1(Lang.T("码 {0}:{1:00} 后失效，只能用一次。", "The code expires in {0}:{1:00} and works once.", secs / 60, secs % 60), Theme.Soft, tx, y + Theme.S(4), tw);
+            Label a = countdown = Text1(left, Theme.Soft, tx, y + Theme.S(4), tw);
             Label b = Text1(Lang.T("平板要和电脑连同一个 Wi‑Fi。", "The tablet must be on the same Wi-Fi as this PC."), Theme.Soft, tx, a.Bottom + Theme.S(8), tw);
             Panel rule = new Panel(); rule.BackColor = Theme.Line; rule.SetBounds(tx, b.Bottom + Theme.S(10), tw, 1); Controls.Add(rule);
             Label m = Text1(Lang.T("扫不了就手动输入：", "Can't scan? Type in:"), Theme.Dim, tx, rule.Bottom + Theme.S(8), tw);
-            Label ip = Pair(Lang.T("地址", "Address"), offer.Ips.Count > 0 ? offer.Ips[0] : "?", tx, m.Bottom + Theme.S(2), tw);
+            string addr = (offer.Ips.Count > 0 ? offer.Ips[0] : "?") + (offer.Port != Node.DefaultPort ? ":" + offer.Port : ""); // the tablet assumes the usual port
+            Label ip = Pair(Lang.T("地址", "Address"), addr, tx, m.Bottom + Theme.S(2), tw);
             Pair(Lang.T("一次性码", "One-time code"), offer.Code, tx, ip.Bottom + Theme.S(2), tw);
             y = code.Bottom + Theme.S(18);
             Label wait = Text1(Lang.T("等平板扫码…", "Waiting for the tablet…"), Theme.Dim, x, y + Theme.S(8), Theme.S(260));

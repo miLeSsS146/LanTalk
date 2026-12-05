@@ -36,7 +36,7 @@ export function takeShared(ctx: common.UIAbilityContext, want: Want): void {
 // Copies a file the user picked (or shared) into the app's outbox, so it can still be sent after a restart.
 export function intoOutbox(dir: string, uri: string, name: string): string {
   const box = dir + '/outbox/' + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36);
-  fs.mkdirSync(box, true);
+  if (!fs.accessSync(box)) fs.mkdirSync(box, true);
   const dest = box + '/' + name;
   const src = fs.openSync(uri, fs.OpenMode.READ_ONLY);
   try { fs.copyFileSync(src.fd, dest); } finally { fs.closeSync(src); }

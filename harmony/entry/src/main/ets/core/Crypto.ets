@@ -37,15 +37,15 @@ export function normalizeCode(s: string): string | null {
 }
 
 export class Hmac {
-  private mac: cryptoFramework.Mac;
-  constructor(key: Uint8Array) {
-    const spec: cryptoFramework.HmacSpec = { algName: 'HMAC', mdName: 'SHA256' };
-    this.mac = cryptoFramework.createMac(spec);
-    this.mac.initSync(cryptoFramework.createSymKeyGenerator('HMAC').convertKeySync({ data: key }));
-  }
+  private key: cryptoFramework.SymKey;
+  constructor(key: Uint8Array) { this.key = cryptoFramework.createSymKeyGenerator('HMAC').convertKeySync({ data: key }); }
   sum(parts: Uint8Array[]): Uint8Array {
-    for (const p of parts) if (p.length > 0) this.mac.updateSync({ data: p });
-    return this.mac.doFinalSync().data; // doFinal resets it for the next use
+    // a fresh Mac each time: after doFinal the same object doesn't start over
+    const spec: cryptoFramework.HmacSpec = { algName: 'HMAC', mdName: 'SHA256' };
+    const mac = cryptoFramework.createMac(spec);
+    mac.initSync(this.key);
+    for (const p of parts) if (p.length > 0) mac.updateSync({ data: p });
+    return mac.doFinalSync().data;
   }
 }
 export function hmac(key: Uint8Array, parts: Uint8Array[]): Uint8Array { return new Hmac(key).sum(parts); }

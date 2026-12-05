@@ -446,7 +446,9 @@ export class Node {
     while (r.endsWith('.')) r = r.substring(0, r.length - 1);
     return r.substring(0, 150) || 'file';
   }
-  recvDir(): string { const d = this.dir + '/received'; try { fs.mkdirSync(d); } catch (e) { } return d; }
+  recvDir(): string { const d = this.dir + '/received'; Node.mkdirs(d); return d; }
+  // mkdirSync throws when the folder is already there
+  static mkdirs(d: string): void { if (!fs.accessSync(d)) fs.mkdirSync(d, true); }
   private unique(dir: string, name: string): string {
     let p = dir + '/' + name;
     const dot = name.lastIndexOf('.');
@@ -465,7 +467,7 @@ export class Node {
     if (sum !== m.size || (!folder && files.length !== 1)) { await reply(false, '文件列表无效'); return; }
     const stage = this.recvDir() + '/.recv-' + m.id;
     try { fs.rmdirSync(stage); } catch (e) { }
-    fs.mkdirSync(stage, true);
+    Node.mkdirs(stage);
     this.add(m);
     await reply(true, '');
     ch.timeout = 60000;
@@ -475,7 +477,7 @@ export class Node {
         const rel = folder ? str(f, 'p').split(/[\\/]/).map((x: string) => Node.safeName(x)).filter((x: string) => x !== '.' && x !== '..').join('/') : m.text;
         const dest = stage + '/' + rel;
         const slash = dest.lastIndexOf('/');
-        fs.mkdirSync(dest.substring(0, slash), true);
+        Node.mkdirs(dest.substring(0, slash));
         const out = fs.openSync(dest, fs.OpenMode.CREATE | fs.OpenMode.TRUNC | fs.OpenMode.WRITE_ONLY);
         try {
           let left = num(f, 's');
@@ -495,7 +497,7 @@ export class Node {
       this.append(m); this.changed();
       await reply(true, '');
     } catch (e) {
-      m.state = 'fail'; m.error = '传输中断';
+      m.state = 'fail'; m.error = '传输中断：' + ((e as Error).message ?? String(e));
       this.append(m); this.changed();
     } finally {
       try { fs.rmdirSync(stage); } catch (e) { }

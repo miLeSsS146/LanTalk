@@ -43,7 +43,10 @@ struct Index {
   @State current: string = AI;
   @State draft: string = '';
   @State unread: Map<string, number> = new Map<string, number>();
+  @State clipNote: ClipNote | null = null;      // mirrors node.clip, so the banner redraws
+  @State netError: string = '';
   @StorageLink('shared') shared: SharedItem[] = [];
+  @StorageLink('joinPayload') @Watch('onJoinPayload') joinPayload: string = '';
   @State shareTo: string = '';
   @State shareNote: string = '';
   // join screen
@@ -53,6 +56,8 @@ struct Index {
   @State joinBusy: boolean = false;
   @State joinMsg: string = '';
   @State manualOpen: boolean = false;
+  @State settingsOpen: boolean = false;
+  @State newName: string = '';
   private seenCount: Map<string, number> = new Map<string, number>();
   private scroller: Scroller = new Scroller();
   private listener = (): void => { this.refresh(); };
@@ -60,7 +65,14 @@ struct Index {
   aboutToAppear(): void {
     this.node.onChange(this.listener);
     if (this.node.cfg.name.length > 0) this.joinName = this.node.cfg.name;
+    if (this.joinPayload.length > 0) setTimeout((): void => { this.onJoinPayload(); }, 300);
     this.refresh();
+  }
+  onJoinPayload(): void {
+    if (this.joinPayload.length === 0 || this.joined) return;
+    const p = this.joinPayload;
+    AppStorage.setOrCreate<string>('joinPayload', '');
+    this.doJoin(p);
   }
   aboutToDisappear(): void { this.node.offChange(this.listener); }
 
@@ -75,6 +87,8 @@ struct Index {
       if (d > 0) u.set(c, d);
     }
     this.unread = u;
+    this.clipNote = this.node.clip;
+    this.netError = this.node.lastError;
     this.tick++;
   }
 
@@ -121,10 +135,10 @@ struct Index {
   }
   manualJoin(): void {
     const code = this.joinCode.replace(/[\s-]/g, '').toUpperCase();
-    const ip = this.joinAddr.trim();
-    if (!/^\d+\.\d+\.\d+\.\d+$/.test(ip)) { this.joinMsg = '电脑地址的样子是 192.168.1.56'; return; }
+    const m = this.joinAddr.trim().match(/^(\d+\.\d+\.\d+\.\d+)(?::(\d+))?$/);
+    if (m === null) { this.joinMsg = '电脑地址的样子是 192.168.1.56'; return; }
     if (code.length !== 8) { this.joinMsg = '一次性码是 8 位，例如 K7QM-3XPA'; return; }
-    this.doJoin('LANTALK-JOIN:1:' + code + ':47820:' + ip);
+    this.doJoin('LANTALK-JOIN:1:' + code + ':' + (m[2] ?? '47820') + ':' + m[1]);
   }
 
   // ---- sending ----
@@ -198,6 +212,7 @@ struct Index {
     Stack() {
       if (this.joined) { this.MainView() } else { this.JoinView() }
       if (this.joined && this.shared.length > 0) { this.ShareSheet() }
+      if (this.joined && this.settingsOpen) { this.Settings() }
     }.width('100%').height('100%').backgroundColor(C.back)
   }
 
@@ -244,7 +259,7 @@ struct Index {
             Text(this.joinMsg).fontSize(15).fontColor(this.joinBusy ? C.soft : C.bad).lineHeight(22).layoutWeight(1)
           }.width('100%')
         }
-      }.layoutWeight(1).padding({ left: 80, right: 64, top: 72, bottom: 48 }).alignItems(HorizontalAlign.Start).constraintSize({ maxWidth: 600 })
+      }.layoutWeight(1).padding({ left: 80, right: 64, top: 72, bottom: 48 }).alignItems(HorizontalAlign.Start)
       Column({ space: 30 }) {
         Text('怎么连').fontSize(14).fontColor(C.dim)
         this.Step('1', '在任意一台电脑上', '打开 LanTalk → 设置 → 连接平板，屏幕上会出现二维码。')
@@ -281,6 +296,8 @@ struct Index {
           Text('LanTalk').fontSize(24).fontColor(C.text)
           Text('本机：' + this.node.cfg.name).fontSize(13).fontColor(C.dim).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+        Button() { Image($r('app.media.ic_settings')).width(22).height(22) }.type(ButtonType.Circle).width(48).height(48)
+          .backgroundColor(Color.Transparent).onClick(() => { this.newName = this.node.cfg.name; this.settingsOpen = true; })
       }.height(84).width('100%').padding({ left: 24, right: 16 }).border({ width: { bottom: 1 }, color: C.line })
       List() {
         ListItem() { this.Caption('频道') }
@@ -288,8 +305,8 @@ struct Index {
         ListItem() { this.Caption('电脑') }
         ForEach(this.convs(this.tick).slice(2), (c: Conv) => { ListItem() { this.SideRow(c) } }, (c: Conv) => c.id + c.title + c.online + c.unread + (c.id === this.current))
       }.layoutWeight(1).width('100%').scrollBar(BarState.Off)
-      if (this.node.lastError.length > 0) {
-        Text(this.node.lastError).fontSize(13).fontColor(C.bad).lineHeight(20).margin({ left: 16, right: 16, bottom: 8 })
+      if (this.netError.length > 0) {
+        Text(this.netError).fontSize(13).fontColor(C.bad).lineHeight(20).margin({ left: 16, right: 16, bottom: 8 })
       }
       Text('切到后台会断开，回到 LanTalk 后自动收齐这段时间的消息。').fontSize(13).fontColor(C.soft).lineHeight(20)
         .padding({ left: 14, right: 14, top: 12, bottom: 12 }).borderRadius(12).backgroundColor(C.note).margin({ left: 16, right: 16, bottom: 16 })
@@ -331,7 +348,7 @@ struct Index {
             .fontSize(13).fontColor(C.dim)
         }.alignItems(HorizontalAlign.Start).layoutWeight(1)
       }.height(84).width('100%').padding({ left: 28, right: 28 }).border({ width: { bottom: 1 }, color: C.line })
-      if (this.node.clip !== null) { this.ClipBanner(this.node.clip as ClipNote) }
+      if (this.clipNote !== null) { this.ClipBanner(this.clipNote as ClipNote) }
       List({ scroller: this.scroller, space: 16, initialIndex: Math.max(0, this.msgs(this.tick).length - 1) }) {
         ForEach(this.msgs(this.tick), (m: ChatMsg) => { ListItem() { this.Bubble(m) } }, (m: ChatMsg) => m.id + m.state + m.done)
       }.layoutWeight(1).width('100%').padding({ left: 28, right: 28, top: 18, bottom: 18 })
@@ -392,7 +409,7 @@ struct Index {
           Progress({ value: m.done, total: Math.max(1, m.size), type: ProgressType.Linear }).color(C.accent).width(220)
           Text((m.state === 'recv' ? '接收中 ' : '发送中 ') + size(m.done) + ' / ' + size(m.size)).fontSize(13).fontColor(C.dim)
         } else {
-          Text(size(m.size) + (m.state === 'ok' ? (m.from === this.node.cfg.id ? ' · 已送达' : ' · 已收到') : m.state === 'fail' ? ' · 失败' : ' · 等对方上线')).fontSize(13).fontColor(C.dim)
+          Text(size(m.size) + (m.state === 'ok' ? (m.from === this.node.cfg.id ? ' · 已送达' : ' · 已收到') : m.state === 'fail' ? ' · 失败：' + m.error : ' · 等对方上线')).fontSize(13).fontColor(C.dim)
         }
       }.alignItems(HorizontalAlign.Start).constraintSize({ maxWidth: 300 })
       if (m.state === 'ok' && m.from !== this.node.cfg.id) {
@@ -421,7 +438,7 @@ struct Index {
         this.Tool($r('app.media.ic_file'), '文件', () => this.pickFiles())
         this.Tool($r('app.media.ic_camera'), '拍照', () => this.takePhoto())
         PasteButton({ icon: PasteIconStyle.LINES, text: PasteDescription.PASTE, buttonType: ButtonType.Normal })
-          .backgroundColor(Color.Transparent).fontColor(C.soft).iconColor(C.soft).fontSize(16).height(44).borderRadius(12)
+          .backgroundColor(C.side).fontColor(C.text).iconColor(C.text).fontSize(16).height(44).borderRadius(12).padding({ left: 12, right: 12 })
           .onClick((e: ClickEvent, r: PasteButtonOnClickResult) => { if (r === PasteButtonOnClickResult.SUCCESS) this.pasteFromTablet(); })
         Blank()
         Button() { Image($r('app.media.ic_send')).width(20).height(20) }.type(ButtonType.Normal).width(52).height(46).borderRadius(12)
@@ -429,6 +446,33 @@ struct Index {
       }.width('100%')
     }.margin({ left: 24, right: 24, top: 8, bottom: 22 }).padding({ left: 14, right: 14, top: 12, bottom: 10 })
     .backgroundColor(Color.White).borderRadius(18).border({ width: 1, color: C.line })
+  }
+
+  @Builder Settings() {
+    Column() {
+      Column({ space: 18 }) {
+        Text('设置').fontSize(24).fontColor(C.text)
+        Column({ space: 8 }) {
+          Text('这台平板在列表里叫').fontSize(14).fontColor(C.dim)
+          Row({ space: 12 }) {
+            TextInput({ text: this.newName }).height(52).backgroundColor(Color.White).borderRadius(12).border({ width: 1, color: C.sand })
+              .layoutWeight(1).onChange((v: string) => { this.newName = v; })
+            Button('改名').type(ButtonType.Normal).height(52).borderRadius(12).backgroundColor(C.accent).fontColor(Color.White)
+              .enabled(this.newName.trim().length > 0).onClick(() => { this.node.rename(this.newName); this.settingsOpen = false; this.toast('已改名'); })
+          }.width('100%')
+        }.alignItems(HorizontalAlign.Start).width('100%')
+        Text('本机地址 ' + this.node.localIp() + ' · 端口 47820 · LanTalk 平板版 0.3.0').fontSize(14).fontColor(C.dim)
+        Column({ space: 8 }) {
+          Button('重新加入（换一组电脑，或电脑换了配对码）').type(ButtonType.Normal).height(52).width('100%').borderRadius(12)
+            .backgroundColor(C.side).fontColor(C.text).border({ width: 1, color: C.sand })
+            .onClick(() => { this.settingsOpen = false; this.node.leave(); this.joined = false; })
+          Text('聊天记录和收到的文件留在平板上。').fontSize(13).fontColor(C.dim)
+        }.alignItems(HorizontalAlign.Start).width('100%')
+        Button('关闭').type(ButtonType.Normal).height(48).width(120).borderRadius(12).backgroundColor(Color.Transparent).fontColor(C.accentText)
+          .onClick(() => { this.settingsOpen = false; })
+      }.width(560).padding(28).backgroundColor(C.back).borderRadius(24).alignItems(HorizontalAlign.Start).onClick(() => { })
+    }.width('100%').height('100%').backgroundColor('#99000000').justifyContent(FlexAlign.Center)
+    .onClick(() => { this.settingsOpen = false; })
   }
 
   // ---- what another app shared ----

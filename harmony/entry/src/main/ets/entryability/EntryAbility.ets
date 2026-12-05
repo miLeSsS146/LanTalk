@@ -10,9 +10,15 @@ export default class EntryAbility extends UIAbility {
     this.context.getApplicationContext().setColorMode(ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT);
     AppStorage.setOrCreate<common.UIAbilityContext>('context', this.context);
     Node.get().load(this.context.filesDir);
-    takeShared(this.context, want);
+    this.take(want);
   }
-  onNewWant(want: Want, launchParam: AbilityConstant.LaunchParam): void { takeShared(this.context, want); }
+  onNewWant(want: Want, launchParam: AbilityConstant.LaunchParam): void { this.take(want); }
+  // A join code can also come in when the app is started (aa start ... --ps join LANTALK-JOIN:...); it still needs Allow on the PC.
+  private take(want: Want): void {
+    takeShared(this.context, want);
+    const j = want.parameters?.['join'];
+    if (typeof j === 'string' && j.startsWith('LANTALK-JOIN:')) AppStorage.setOrCreate<string>('joinPayload', j as string);
+  }
 
   onWindowStageCreate(windowStage: window.WindowStage): void {
     windowStage.loadContent('pages/Index');

@@ -26,6 +26,7 @@ No server, no account. Data stays on your local network.
 - **Device icons**: big case, small case or laptop. Laptops are recognised; a small case you pick in Settings on that PC.
 - **A side bar your size**: drag its edge to make it wider or narrower. Drag it all the way left, or press Ctrl+B, and only the icons stay. It is the same the next time.
 - **Shared clipboard** (off by default): copy text, a picture or files on one PC and press Ctrl+V on another. Pictures and files travel only when they are pasted; for big files the program you paste into waits, and a window shows how far it got and lets you cancel. What password managers copy stays where it is.
+- **Huawei tablets** (HarmonyOS): the LanTalk app on a tablet scans a QR code on a PC, someone clicks Allow there, and it joins like another PC: chat, photos and files both ways, the shared clipboard, and Share → LanTalk from the gallery. See below.
 - **No dependencies**: written in C# and built with the compiler that ships with Windows. No SDK to install, no packages to download.
 
 What the AI can do on the other PC:
@@ -125,6 +126,15 @@ Mouse and keyboard is new in 0.2.1 and **experimental**: the tests run it with s
 
 ![Asking for the mouse and keyboard, and what shows in the corner of the screen](docs/en/mouse.png)
 
+## Huawei tablets (HarmonyOS)
+
+Tablets on HarmonyOS NEXT can't run Android apps, so there is a native LanTalk app in `harmony/`. It speaks the same encrypted protocol as the PCs, so once it has joined it is one more member of the network:
+
+- **Joining**: on any PC, Settings → Tablets → Connect a tablet shows a QR code (valid 5 minutes, works once). Scan it in the app, click Allow on the PC, and the pairing code goes to the tablet over an encrypted channel. Knowing the PC's address is not enough to get in.
+- **Using it**: the channels and every PC, photos, files, the camera; received files open in the tablet's apps or are saved to Files; Share → LanTalk from the gallery or any app; text and pictures copied on a PC go onto the tablet's clipboard with one tap, and text copied on the tablet goes to the PCs' clipboards with one tap.
+- **In the background** the system cuts its network, so the PCs show it offline. What they send waits there and arrives when LanTalk is back in front.
+- **Installing**: the app is not in the app store yet. Build it with DevEco Studio and sign it with a debug certificate you request from Huawei. Without a verified developer account ("Quick Experience") the certificate lasts 14 days. Steps in the user guide, [使用说明](使用说明.md#华为平板鸿蒙) (Chinese).
+
 ## Security
 
 Please read this before installing. The project **has not been audited**. Use it only on a home or office network you trust, and don't expose it to the internet.
@@ -134,6 +144,7 @@ Please read this before installing. The project **has not been audited**. Use it
 | Pairing | 16-character pairing code (80 random bits), key derived with 100,000 rounds of PBKDF2-SHA256 |
 | Transport | AES-256-CBC + HMAC-SHA256, encrypt-then-MAC; both sides contribute randomness to the keys of each connection, so recorded traffic can't be replayed |
 | Remote control | ECDSA P-256 signatures, tied to the public key you allowed |
+| Tablets joining | The QR code holds the PC's address and a one-time code (40 random bits, 5 minutes, once, given up after 5 wrong tries); the channel key is derived from it with PBKDF2; the pairing code is sent only after someone clicks Allow on the PC |
 | On disk | Pairing code and private key are encrypted for the Windows account (DPAPI) |
 
 Known weaknesses:
@@ -147,6 +158,7 @@ Known weaknesses:
 - **Allowing "Mouse and keyboard" hands over that PC too.** Password boxes that a program draws itself may not be recognised, and a game controller doesn't count as someone being there.
 - **The shared clipboard sends what you copy** to the PCs that share theirs too, and replaces their clipboard. Content that password managers mark as private is never sent; passwords you copy by hand are.
 - **A screenshot shows everything on the screen**, open chats and passwords included.
+- **A tablet holds the pairing code too.** Removing it on a PC only takes it off the list; if a tablet is lost, change the pairing code.
 
 Found a security problem? Please use Security → Report a vulnerability on GitHub rather than a public issue.
 
@@ -161,6 +173,7 @@ Found a security problem? Please use Security → Report a vulnerability on GitH
 - What another PC copied pastes only while that PC is on; a picture or file whose PC has gone to sleep can't be pasted. Pasting big files waits until they are here (about 15 s a GB on a wired network).
 - `lt update` doesn't interrupt running work unless told to, checks that the new build runs, and goes back to the old one if it doesn't come up. Old versions stay in the folder as `*.old-*.exe`.
 - The default data folder is `D:\LanTalk`.
+- A tablet receives only while LanTalk is in front; it can't control a PC or be controlled; files copied on a PC can't be fetched onto it, send them from the PC instead.
 
 ## Code
 
@@ -173,11 +186,13 @@ Found a security problem? Please use Security → Report a vulnerability on GitH
 | `Lang.cs` | Languages. Each text is a Chinese/English pair where it is used |
 | `Ipc.cs` / `Cli.cs` | Local pipe between the app and `lt.exe` / command line |
 | `Clip.cs` / `ClipUi.cs` | Shared clipboard: over the network / on the Windows clipboard |
+| `Tablet.cs` / `TabletUi.cs` / `Qr.cs` | Tablets joining (one-time code, Allow) / the Connect a tablet window / QR codes, written from the standard |
+| `harmony/` | The HarmonyOS tablet app (ArkTS); `harmony\build.cmd` builds it, `harmony\sign.cmd` signs it |
 | `Look.cs` / `Ui.cs` / `ControlUi.cs` | Colours and controls / main window and settings / access and approval windows |
 | `icon/make-icon.py` / `icon/make-devices.py` | Draw the app icon / the device icons (need Pillow; not needed to build) |
 | `update/` | Update script: put both built programs in it, copy it to a PC and double-click `update.cmd` |
 
-Tests: double-click `tests\run-tests.cmd`. 378 of them, over loopback and in a temporary folder; your data is not touched.
+Tests: double-click `tests\run-tests.cmd`. 397 of them, over loopback and in a temporary folder; your data is not touched.
 
 ## Disclaimer
 
