@@ -1,6 +1,7 @@
 // The tablet as a LanTalk member: the same discovery, messages and files as Node in the PC's Core.cs.
 // It only runs while the app is in front; the PCs keep what they send to it until it says hello again.
 import { socket, connection } from '@kit.NetworkKit';
+import { hilog } from '@kit.PerformanceAnalysisKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { Channel, BadMac, JOIN_MAGIC, MAGIC, flag, num, str } from './Channel';
 import { discoveryKey, hmac, isId, joinKey, master, newId } from './Crypto';
@@ -154,40 +155,52 @@ export class Node {
   }
   rename(name: string): void { this.cfg.name = name.trim().substring(0, 40); this.save(); this.hello(false); this.changed(); }
 
-  // ---- running while in front ----
+  // ---- running ----
+  // The sockets are opened once and kept for the life of the app: closing them on the way into the background and
+  // opening them again on the way back raced with the system still releasing the port, and the tablet went deaf.
+  private async sockets(): Promise<void> {
+    const at: socket.NetAddress = { address: '0.0.0.0', port: PORT, family: 1 };
+    try {
+      if (this.server === null) {
+        const tcp = socket.constructTCPSocketServerInstance();
+        tcp.on('connect', (c: socket.TCPSocketConnection) => { this.serve(c); });
+        await tcp.listen(at);
+        this.server = tcp;
+      }
+      if (this.udp === null) {
+        const u = socket.constructUDPSocketInstance();
+        await u.bind(at);
+        const ux: socket.UDPExtraOptions = { broadcast: true };
+        await u.setExtraOptions(ux);
+        u.on('message', (v: socket.SocketMessageInfo) => { this.heard(new Uint8Array(v.message), v.remoteInfo.address); });
+        this.udp = u;
+      }
+      if (this.lastError.startsWith('网络端口')) this.lastError = '';
+    } catch (e) {
+      this.lastError = '网络端口 ' + PORT + ' 打不开：' + ((e as Error).message ?? String(e));
+      hilog.error(0x4c54, 'LanTalk', 'sockets: %{public}s', this.lastError);
+    }
+  }
   async start(): Promise<void> {
     if (this.running || !this.joined()) return;
     this.running = true;
     this.key = master(this.cfg.code); this.disc = discoveryKey(this.key);
-    try {
-      const tcp = socket.constructTCPSocketServerInstance();
-      tcp.on('connect', (c: socket.TCPSocketConnection) => { this.serve(c); });
-      const at: socket.NetAddress = { address: '0.0.0.0', port: PORT, family: 1 };
-      await tcp.listen(at);
-      this.server = tcp;
-      const u = socket.constructUDPSocketInstance();
-      await u.bind(at);
-      const ux: socket.UDPExtraOptions = { broadcast: true };
-      await u.setExtraOptions(ux);
-      u.on('message', (v: socket.SocketMessageInfo) => { this.heard(new Uint8Array(v.message), v.remoteInfo.address); });
-      this.udp = u;
-      this.lastError = '';
-    } catch (e) {
-      this.lastError = '网络端口 ' + PORT + ' 打不开：' + (e as Error).message;
-    }
+    await this.sockets();
     this.hello(false);
-    this.timer = setInterval(() => { this.hello(false); this.pump(); this.changed(); }, 3000);
+    this.timer = setInterval(() => {
+      if (this.udp === null || this.server === null) this.sockets();
+      this.hello(false); this.pump(); this.changed();
+    }, 3000);
     this.pump();
     this.changed();
   }
+  wake(): void { if (this.running) { this.hello(false); this.pump(); } }
   async stop(): Promise<void> {
     if (!this.running) return;
     this.running = false;
     if (this.timer >= 0) clearInterval(this.timer);
     this.timer = -1;
     await this.hello(true);
-    if (this.udp !== null) { this.udp.close().catch(() => {}); this.udp = null; }
-    if (this.server !== null) { this.server.off('connect'); this.server = null; } // the system closes it with the app
     for (const p of this.peers) p.lastSeen = 0;
   }
 

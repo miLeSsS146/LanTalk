@@ -132,7 +132,7 @@ Tablets on HarmonyOS NEXT can't run Android apps, so there is a native LanTalk a
 
 - **Joining**: on any PC, Settings → Tablets → Connect a tablet shows a QR code (valid 5 minutes, works once). Scan it in the app, click Allow on the PC, and the pairing code goes to the tablet over an encrypted channel. Knowing the PC's address is not enough to get in.
 - **Using it**: the channels and every PC, photos, files, the camera; received files open in the tablet's apps or are saved to Files; Share → LanTalk from the gallery or any app; text and pictures copied on a PC go onto the tablet's clipboard with one tap, and text copied on the tablet goes to the PCs' clipboards with one tap.
-- **In the background** the system cuts its network, so the PCs show it offline. What they send waits there and arrives when LanTalk is back in front.
+- **In the background** it stays online for a few minutes, then HarmonyOS cuts its network and the PCs show it offline. What they send waits there and arrives when LanTalk is back in front, and whatever a PC copied in the last 10 minutes shows up at once.
 - **Installing**: the app is not in the app store yet. Build it with DevEco Studio and sign it with a debug certificate you request from Huawei. Without a verified developer account ("Quick Experience") the certificate lasts 14 days. Steps in the user guide, [使用说明](使用说明.md#华为平板鸿蒙) (Chinese).
 
 ## Security
@@ -192,7 +192,7 @@ Found a security problem? Please use Security → Report a vulnerability on GitH
 | `icon/make-icon.py` / `icon/make-devices.py` | Draw the app icon / the device icons (need Pillow; not needed to build) |
 | `update/` | Update script: put both built programs in it, copy it to a PC and double-click `update.cmd` |
 
-Tests: double-click `tests\run-tests.cmd`. 399 of them, over loopback and in a temporary folder; your data is not touched.
+Tests: double-click `tests\run-tests.cmd`. 404 of them, over loopback and in a temporary folder; your data is not touched.
 
 ## Disclaimer
 

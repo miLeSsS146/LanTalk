@@ -83,6 +83,21 @@ static partial class Test {
         Check(Until(delegate { return P.Tablets().Exists(delegate (Peer p) { return p.Id == T.Cfg.Id && p.Online; }) && T.Find(P.Cfg.Id) != null && T.Find(P.Cfg.Id).Online; }, 8), "tablet: announces itself as a tablet");
         ChatMsg mt = T.SendText(P.Cfg.Id, "从平板发的");
         Check(Until(delegate { return mt.State == "ok"; }, 5) && Last(P, T.Cfg.Id) != null && Last(P, T.Cfg.Id).FromName == "平板节点", "tablet: its messages are signed with its name");
+        // what was copied while the tablet was away reaches it when it is back; a PC doesn't get it
+        P.Cfg.ShareClip = T.Cfg.ShareClip = true;
+        List<ClipIn> heard = new List<ClipIn>(); T.ClipArrived += delegate (ClipIn c) { lock (heard) heard.Add(c); };
+        Check(Until(delegate { Peer tp = P.Find(T.Cfg.Id); return tp != null && tp.Clip; }, 8), "tablet clipboard: the PC knows it shares");
+        T.Dispose(); Check(Until(delegate { return !P.Find(T.Cfg.Id).Online; }, 8), "tablet clipboard: it went away");
+        ClipOffer away = new ClipOffer(); away.Kind = "text"; away.Text = "复制时平板不在"; P.OfferClip(away);
+        Thread.Sleep(500);
+        T = new Node(Path.Combine(root, "平板节点"), IPAddress.Loopback); T.Cfg.ShareClip = true; T.ClipArrived += delegate (ClipIn c) { lock (heard) heard.Add(c); }; T.Start();
+        Check(Until(delegate { lock (heard) return heard.Exists(delegate (ClipIn c) { return c.Text == "复制时平板不在"; }); }, 10), "tablet clipboard: what was copied while it was away arrives when it is back");
+        Thread.Sleep(4000); lock (heard) Check(heard.Count(delegate (ClipIn c) { return c.Text == "复制时平板不在"; }) == 1, "tablet clipboard: only once");
+        away.At = DateTime.UtcNow.AddMinutes(-Node.ClipCatchUpMinutes - 1); away.Told.Clear();
+        T.Dispose(); Until(delegate { return !P.Find(T.Cfg.Id).Online; }, 8);
+        T = new Node(Path.Combine(root, "平板节点"), IPAddress.Loopback); T.Cfg.ShareClip = true; int before; lock (heard) before = heard.Count; T.ClipArrived += delegate (ClipIn c) { lock (heard) heard.Add(c); }; T.Start();
+        Until(delegate { return P.Find(T.Cfg.Id).Online; }, 8); Thread.Sleep(1500);
+        lock (heard) Check(heard.Count == before, "tablet clipboard: an old copy is not sent");
         P.ForgetPeer(tab);
         Check(!P.Tablets().Exists(delegate (Peer p) { return p.Id == tab; }), "tablet: removing it takes it off the list");
         T.Dispose(); P.Dispose();

@@ -312,7 +312,7 @@ struct Index {
       if (this.netError.length > 0) {
         Text(this.netError).fontSize(13).fontColor(C.bad).lineHeight(20).margin({ left: 16, right: 16, bottom: 8 })
       }
-      Text(this.stayOnline ? '切到后台也保持在线（可在设置里关掉）。' : '切到后台会断开，回到 LanTalk 后自动收齐这段时间的消息。').fontSize(13).fontColor(C.soft).lineHeight(20)
+      Text(this.stayOnline ? '切到后台后还会在线几分钟；再久就离线，回到 LanTalk 时自动收齐，电脑上刚复制的也会提示。' : '切到后台会断开，回到 LanTalk 时自动收齐，电脑上刚复制的也会提示。').fontSize(13).fontColor(C.soft).lineHeight(20)
         .padding({ left: 14, right: 14, top: 12, bottom: 12 }).borderRadius(12).backgroundColor(C.note).margin({ left: 16, right: 16, bottom: 16 })
     }.width(300).height('100%').backgroundColor(C.side).border({ width: { right: 1 }, color: C.line })
   }
@@ -468,8 +468,8 @@ struct Index {
         }.alignItems(HorizontalAlign.Start).width('100%')
         Row({ space: 12 }) {
           Column({ space: 4 }) {
-            Text('切到后台也保持在线').fontSize(16).fontColor(C.text)
-            Text('开着时，切到别的应用、锁屏后电脑上仍显示在线，剪贴板和消息随时收到；通知栏会有一条“LanTalk 正在和电脑保持连接”。关掉更省电，回到 LanTalk 才收。').fontSize(13).fontColor(C.dim).lineHeight(20)
+            Text('切到后台后多在线几分钟').fontSize(16).fontColor(C.text)
+            Text('切到别的应用后，鸿蒙最多再给几分钟网络，期间消息和剪贴板照常收到；通知栏会有一条 LanTalk 的提示。之后显示离线，回到 LanTalk 时自动收齐，电脑上 10 分钟内复制的东西也会马上提示。').fontSize(13).fontColor(C.dim).lineHeight(20)
           }.alignItems(HorizontalAlign.Start).layoutWeight(1)
           Toggle({ type: ToggleType.Switch, isOn: this.stayOnline }).selectedColor(C.accent)
             .onChange((on: boolean) => {

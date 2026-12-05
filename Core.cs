@@ -448,7 +448,7 @@ public partial class Node : IDisposable {
         }
         if (save) SaveConfig();
         CheckPresence();
-        if (cameOnline) pumpSignal.Set();
+        if (cameOnline) { pumpSignal.Set(); ClipCatchUp(id); }
     }
     void CheckPresence() {
         string s;

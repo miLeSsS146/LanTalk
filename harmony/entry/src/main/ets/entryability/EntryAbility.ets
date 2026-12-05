@@ -1,6 +1,7 @@
 import { AbilityConstant, ConfigurationConstant, UIAbility, Want, common, wantAgent } from '@kit.AbilityKit';
 import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
 import { window } from '@kit.ArkUI';
+import { hilog } from '@kit.PerformanceAnalysisKit';
 import { Node } from '../core/Node';
 import { takeShared } from '../core/Share';
 
@@ -30,7 +31,8 @@ export default class EntryAbility extends UIAbility {
   }
   onForeground(): void {
     Node.get().start();
-    this.keepOnline();
+    Node.get().wake(); // say hello at once: the PCs send what waited, and the latest copy, as soon as they hear it
+    this.letGo().then(() => this.keepOnline()); // the system may have ended the last one; ask anew
   }
   onBackground(): void {
     if (!this.kept) Node.get().stop();
@@ -53,11 +55,13 @@ export default class EntryAbility extends UIAbility {
         actionFlags: [wantAgent.WantAgentFlags.UPDATE_PRESENT_FLAG]
       };
       const agent = await wantAgent.getWantAgent(info);
-      await backgroundTaskManager.startBackgroundRunning(this.context, backgroundTaskManager.BackgroundMode.MULTI_DEVICE_CONNECTION, agent);
+      await backgroundTaskManager.startBackgroundRunning(this.context, backgroundTaskManager.BackgroundMode.DATA_TRANSFER, agent);
       this.kept = true;
+      hilog.info(0x4c54, 'LanTalk', 'continuous task started');
       n.lastError = n.lastError.startsWith('后台保持在线') ? '' : n.lastError;
     } catch (e) {
       n.lastError = '后台保持在线没打开：' + ((e as Error).message ?? String(e));
+      hilog.error(0x4c54, 'LanTalk', 'continuous task failed: %{public}s %{public}s', (e as Error).message, JSON.stringify(e));
     }
     n.changed();
   }

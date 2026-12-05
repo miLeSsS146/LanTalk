@@ -22,6 +22,8 @@ public class ClipOffer {
     public long Total;
     public readonly List<ClipItem> Items = new List<ClipItem>();
     public readonly List<string> Full = new List<string>(); // where each item is here, same order as Items
+    public DateTime At = DateTime.UtcNow;
+    public readonly HashSet<string> Told = new HashSet<string>(); // peers that have heard of it
 }
 
 // What another PC copied.
@@ -43,10 +45,22 @@ public partial class Node {
     // Tells the PCs that share their clipboard what was just copied here.
     public void OfferClip(ClipOffer o) {
         if (!Cfg.ShareClip) return;
-        o.Id = Util.NewId();
+        o.Id = Util.NewId(); o.At = DateTime.UtcNow;
         lock (clipLock) { clipBefore = clipNow; clipNow = o; }
         List<Peer> to; lock (L) to = Cfg.Peers.Where(delegate (Peer p) { return p.Online && p.Clip; }).ToList();
         foreach (Peer p in to) { Peer peer = p; Run(delegate { TellClip(peer, o); }); }
+    }
+    public const int ClipCatchUpMinutes = 10;
+    // A tablet is offline whenever its app is in the background, which is exactly when something gets copied for it.
+    // When it is back, it hears of the last copy here if that is recent and it hasn't yet. PCs don't: one waking up
+    // from sleep shouldn't get an old clipboard.
+    void ClipCatchUp(string peerId) {
+        Peer p = Find(peerId);
+        ClipOffer o;
+        lock (clipLock) o = clipNow;
+        if (p == null || p.Device != "tablet" || !Cfg.ShareClip || o == null || (DateTime.UtcNow - o.At).TotalMinutes > ClipCatchUpMinutes) return;
+        lock (clipLock) if (o.Told.Contains(p.Id)) return;
+        Run(delegate { TellClip(p, o); });
     }
     Dictionary<string, object> ClipHeader(string type, string to, string id) {
         Dictionary<string, object> d = new Dictionary<string, object>();
@@ -63,6 +77,7 @@ public partial class Node {
                 h["items"] = o.Items.Select(delegate (ClipItem i) { Dictionary<string, object> d = new Dictionary<string, object>(); d["p"] = i.P; d["s"] = i.S; d["d"] = i.D; return d; }).ToArray();
                 ch.SendJson(h);
                 ch.ReceiveJson();
+                lock (clipLock) o.Told.Add(p.Id);
             }
         } catch (Exception) { } // offline, or it stopped sharing: the next copy tries again
     }
