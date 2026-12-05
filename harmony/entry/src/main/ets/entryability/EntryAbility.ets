@@ -1,14 +1,19 @@
-import { AbilityConstant, ConfigurationConstant, UIAbility, Want, common } from '@kit.AbilityKit';
+import { AbilityConstant, ConfigurationConstant, UIAbility, Want, common, wantAgent } from '@kit.AbilityKit';
+import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
 import { window } from '@kit.ArkUI';
 import { Node } from '../core/Node';
 import { takeShared } from '../core/Share';
 
-// The node only runs while LanTalk is in front: in the background the system stops it anyway,
-// and the PCs keep what they send until it says hello again.
+// In the background the system freezes an app within seconds, network included. With "stay online" on,
+// LanTalk asks for a continuous task of the multi-device-connection kind, so it keeps talking to the PCs
+// (a notification says so). Without it, the PCs keep what they send until it says hello again.
 export default class EntryAbility extends UIAbility {
+  private kept = false;
+
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     this.context.getApplicationContext().setColorMode(ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT);
     AppStorage.setOrCreate<common.UIAbilityContext>('context', this.context);
+    AppStorage.setOrCreate<EntryAbility>('ability', this);
     Node.get().load(this.context.filesDir);
     this.take(want);
   }
@@ -23,6 +28,42 @@ export default class EntryAbility extends UIAbility {
   onWindowStageCreate(windowStage: window.WindowStage): void {
     windowStage.loadContent('pages/Index');
   }
-  onForeground(): void { Node.get().start(); }
-  onBackground(): void { Node.get().stop(); }
+  onForeground(): void {
+    Node.get().start();
+    this.keepOnline();
+  }
+  onBackground(): void {
+    if (!this.kept) Node.get().stop();
+  }
+  onDestroy(): void {
+    this.letGo();
+    Node.get().stop();
+  }
+
+  // Starts or ends the continuous task to match the setting; called when it changes too.
+  async keepOnline(): Promise<void> {
+    const n = Node.get();
+    if (!n.joined() || !n.cfg.stayOnline) { await this.letGo(); return; }
+    if (this.kept) return;
+    try {
+      const info: wantAgent.WantAgentInfo = {
+        wants: [{ bundleName: this.context.abilityInfo.bundleName, abilityName: 'EntryAbility' }],
+        actionType: wantAgent.OperationType.START_ABILITY,
+        requestCode: 0,
+        actionFlags: [wantAgent.WantAgentFlags.UPDATE_PRESENT_FLAG]
+      };
+      const agent = await wantAgent.getWantAgent(info);
+      await backgroundTaskManager.startBackgroundRunning(this.context, backgroundTaskManager.BackgroundMode.MULTI_DEVICE_CONNECTION, agent);
+      this.kept = true;
+      n.lastError = n.lastError.startsWith('后台保持在线') ? '' : n.lastError;
+    } catch (e) {
+      n.lastError = '后台保持在线没打开：' + ((e as Error).message ?? String(e));
+    }
+    n.changed();
+  }
+  async letGo(): Promise<void> {
+    if (!this.kept) return;
+    this.kept = false;
+    try { await backgroundTaskManager.stopBackgroundRunning(this.context); } catch (e) { }
+  }
 }

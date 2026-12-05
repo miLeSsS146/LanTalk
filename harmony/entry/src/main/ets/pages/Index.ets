@@ -9,6 +9,7 @@ import { promptAction } from '@kit.ArkUI';
 import { AI, ALL, ChatMsg, ClipNote, Node, Peer } from '../core/Node';
 import { SharedItem, intoOutbox, isImage, mimeOf, nameOf } from '../core/Share';
 import { C } from '../core/Look';
+import EntryAbility from '../entryability/EntryAbility';
 
 class Conv {
   id: string = '';
@@ -58,6 +59,7 @@ struct Index {
   @State manualOpen: boolean = false;
   @State settingsOpen: boolean = false;
   @State newName: string = '';
+  @State stayOnline: boolean = Node.get().cfg.stayOnline;
   private seenCount: Map<string, number> = new Map<string, number>();
   private scroller: Scroller = new Scroller();
   private listener = (): void => { this.refresh(); };
@@ -127,6 +129,8 @@ struct Index {
     this.joinMsg = '';
     this.joined = true;
     await this.node.start();
+    const ab = AppStorage.get<EntryAbility>('ability');
+    if (ab !== undefined) ab.keepOnline();
     this.toast('已加入，' + r.pcName + ' 同意了');
   }
   scan(): void {
@@ -308,7 +312,7 @@ struct Index {
       if (this.netError.length > 0) {
         Text(this.netError).fontSize(13).fontColor(C.bad).lineHeight(20).margin({ left: 16, right: 16, bottom: 8 })
       }
-      Text('切到后台会断开，回到 LanTalk 后自动收齐这段时间的消息。').fontSize(13).fontColor(C.soft).lineHeight(20)
+      Text(this.stayOnline ? '切到后台也保持在线（可在设置里关掉）。' : '切到后台会断开，回到 LanTalk 后自动收齐这段时间的消息。').fontSize(13).fontColor(C.soft).lineHeight(20)
         .padding({ left: 14, right: 14, top: 12, bottom: 12 }).borderRadius(12).backgroundColor(C.note).margin({ left: 16, right: 16, bottom: 16 })
     }.width(300).height('100%').backgroundColor(C.side).border({ width: { right: 1 }, color: C.line })
   }
@@ -394,6 +398,7 @@ struct Index {
     if (m.state === 'queued') return ' · 等对方上线';
     if (m.state === 'sending') return m.kind === 'file' ? ' · 发送中' : ' · 发送中';
     if (m.state === 'fail') return ' · 没发出去：' + m.error;
+    if (m.state === 'cancel') return ' · 已取消';
     return '';
   }
   @Builder FileBubble(m: ChatMsg) {
@@ -461,11 +466,23 @@ struct Index {
               .enabled(this.newName.trim().length > 0).onClick(() => { this.node.rename(this.newName); this.settingsOpen = false; this.toast('已改名'); })
           }.width('100%')
         }.alignItems(HorizontalAlign.Start).width('100%')
+        Row({ space: 12 }) {
+          Column({ space: 4 }) {
+            Text('切到后台也保持在线').fontSize(16).fontColor(C.text)
+            Text('开着时，切到别的应用、锁屏后电脑上仍显示在线，剪贴板和消息随时收到；通知栏会有一条“LanTalk 正在和电脑保持连接”。关掉更省电，回到 LanTalk 才收。').fontSize(13).fontColor(C.dim).lineHeight(20)
+          }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+          Toggle({ type: ToggleType.Switch, isOn: this.stayOnline }).selectedColor(C.accent)
+            .onChange((on: boolean) => {
+              this.stayOnline = on; this.node.cfg.stayOnline = on; this.node.save();
+              const a = AppStorage.get<EntryAbility>('ability');
+              if (a !== undefined) a.keepOnline();
+            })
+        }.width('100%')
         Text('本机地址 ' + this.node.localIp() + ' · 端口 47820 · LanTalk 平板版 0.3.0').fontSize(14).fontColor(C.dim)
         Column({ space: 8 }) {
           Button('重新加入（换一组电脑，或电脑换了配对码）').type(ButtonType.Normal).height(52).width('100%').borderRadius(12)
             .backgroundColor(C.side).fontColor(C.text).border({ width: 1, color: C.sand })
-            .onClick(() => { this.settingsOpen = false; this.node.leave(); this.joined = false; })
+            .onClick(() => { this.settingsOpen = false; this.node.leave(); this.joined = false; const a = AppStorage.get<EntryAbility>('ability'); if (a !== undefined) a.letGo(); })
           Text('聊天记录和收到的文件留在平板上。').fontSize(13).fontColor(C.dim)
         }.alignItems(HorizontalAlign.Start).width('100%')
         Button('关闭').type(ButtonType.Normal).height(48).width(120).borderRadius(12).backgroundColor(Color.Transparent).fontColor(C.accentText)

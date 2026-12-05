@@ -60,6 +60,7 @@ class Config {
   id: string = '';
   name: string = '';
   code: string = '';
+  stayOnline: boolean = true;   // keep the network in the background (a continuous task)
   peers: SavedPeer[] = [];
 }
 
@@ -90,7 +91,7 @@ export class Node {
     try {
       const t = fs.readTextSync(this.dir + '/config.json');
       const c = JSON.parse(t) as Config;
-      this.cfg.id = c.id ?? ''; this.cfg.name = c.name ?? ''; this.cfg.code = c.code ?? ''; this.cfg.peers = c.peers ?? [];
+      this.cfg.id = c.id ?? ''; this.cfg.name = c.name ?? ''; this.cfg.code = c.code ?? ''; this.cfg.peers = c.peers ?? []; this.cfg.stayOnline = c.stayOnline ?? true;
     } catch (e) { }
     if (!isId(this.cfg.id)) { this.cfg.id = newId(); this.save(); }
     this.peers = [];
@@ -144,7 +145,13 @@ export class Node {
     if (r.error.indexOf('连接已断开') >= 0) r.error = '码不对、已过期或已用过。请在电脑上换一个新码再扫。';
     return r;
   }
-  leave(): void { this.stop(); this.cfg.code = ''; this.peers = []; this.save(); this.changed(); }
+  leave(): void {
+    this.stop(); this.cfg.code = ''; this.peers = []; this.save();
+    this.history.forEach((l: ChatMsg[]) => { // what still waited for the old PCs never goes out now
+      for (const m of l) if (m.pending.length > 0 && m.state !== 'ok') { m.pending = []; m.state = 'cancel'; this.append(m); }
+    });
+    this.changed();
+  }
   rename(name: string): void { this.cfg.name = name.trim().substring(0, 40); this.save(); this.hello(false); this.changed(); }
 
   // ---- running while in front ----
@@ -185,6 +192,23 @@ export class Node {
   }
 
   // ---- discovery ----
+  // Every host of the local subnets (at most a /22): routers often don't pass broadcasts between Wi-Fi and cable,
+  // and a PC that gets a hello straight to it answers straight back.
+  private sweep(): string[] {
+    const r: string[] = [];
+    try {
+      const props = connection.getConnectionPropertiesSync(connection.getDefaultNetSync());
+      for (const l of props.linkAddresses) {
+        const a = l.address.address.split('.').map((x: string) => Number(x));
+        if (a.length !== 4 || l.prefixLength < 22 || l.prefixLength > 30) continue;
+        const me = ((a[0] << 24) | (a[1] << 16) | (a[2] << 8) | a[3]) >>> 0;
+        const mask = (0xffffffff << (32 - l.prefixLength)) >>> 0, net = (me & mask) >>> 0, last = (net | (~mask >>> 0)) >>> 0;
+        for (let ip = net + 1; ip < last; ip++) if (ip !== me) r.push([(ip >>> 24) & 255, (ip >>> 16) & 255, (ip >>> 8) & 255, ip & 255].join('.'));
+      }
+    } catch (e) { }
+    return r;
+  }
+  private hellos = 0;
   private broadcasts(): string[] {
     const r: string[] = [];
     try {
@@ -216,11 +240,14 @@ export class Node {
     const to: string[] = [];
     for (const p of this.peers) if (p.ip.length > 0) to.push(p.ip + ':' + p.port);
     for (const a of this.broadcasts()) to.push(a + ':' + PORT);
+    if (!bye && this.hellos++ % 10 === 0) for (const a of this.sweep()) to.push(a + ':' + PORT);
+    const sends: Promise<void>[] = []; // all at once: a send to an address nobody has can wait a long time
     for (const t of Array.from(new Set<string>(to))) {
       const i = t.lastIndexOf(':');
       const o: socket.UDPSendOptions = { data: pkt, address: { address: t.substring(0, i), port: Number(t.substring(i + 1)), family: 1 } };
-      try { await u.send(o); } catch (e) { }
+      sends.push(u.send(o).catch(() => { }));
     }
+    await Promise.all(sends);
   }
   private heard(d: Uint8Array, from: string): void {
     if (d.length < 34 || d.length > 4096) return;
