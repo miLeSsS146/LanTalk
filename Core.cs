@@ -106,7 +106,7 @@ public static class Util {
 
 // What kind of PC this is. Decides the icon the other PCs show for it.
 public static class Device {
-    public static readonly string[] Kinds = { "tower", "mini", "laptop" };
+    public static readonly string[] Kinds = { "tower", "mini", "laptop", "tablet" }; // tablet: the LanTalk app on a tablet, never chosen on a PC
     public static string Clean(string s) { return Array.IndexOf(Kinds, s) >= 0 ? s : null; }
     static string detected;
     public static string Detected { get { return detected ?? (detected = FromChassis(Chassis(Firmware()))); } }
@@ -178,7 +178,7 @@ public static class Crypto {
 // recorded traffic can't be replayed. Frames: length | iv | AES-256-CBC | HMAC-SHA256(seq, iv, ct).
 public class Channel : IDisposable {
     const int MaxFrame = 8 * 1024 * 1024;
-    static readonly byte[] Magic = Encoding.ASCII.GetBytes("LTK1");
+    public static readonly byte[] Magic = Encoding.ASCII.GetBytes("LTK1"), JoinMagic = Encoding.ASCII.GetBytes("LTJ1"); // JoinMagic: a tablet joining with a one-time code
     readonly TcpClient tcp;
     readonly NetworkStream ns;
     byte[] sendEnc, sendMac, recvEnc, recvMac;
@@ -191,7 +191,8 @@ public class Channel : IDisposable {
     public static void Keep(Socket s) { SetHandleInformation(s.Handle, 1, 0); }
     Channel(TcpClient c) { tcp = c; Keep(c.Client); c.NoDelay = true; ns = c.GetStream(); ns.ReadTimeout = 10000; ns.WriteTimeout = 30000; }
 
-    public static Channel Connect(string ip, int port, byte[] master) {
+    public static Channel Connect(string ip, int port, byte[] master) { return Connect(ip, port, master, Magic); }
+    public static Channel Connect(string ip, int port, byte[] master, byte[] magic) {
         TcpClient c = new TcpClient(AddressFamily.InterNetwork);
         try {
             IAsyncResult r = c.BeginConnect(IPAddress.Parse(ip), port, null, null);
@@ -199,15 +200,19 @@ public class Channel : IDisposable {
             c.EndConnect(r);
             Channel ch = new Channel(c);
             byte[] mine = Crypto.Random(32);
-            ch.ns.Write(Magic, 0, 4); ch.ns.Write(mine, 0, 32);
+            ch.ns.Write(magic, 0, 4); ch.ns.Write(mine, 0, 32);
             byte[] theirs = ch.ReadExact(32);
             ch.SetKeys(master, mine, theirs, true);
             return ch;
         } catch { c.Close(); throw; }
     }
-    public static Channel Accept(TcpClient c, byte[] master) {
+    public static Channel Accept(TcpClient c, byte[] master) { byte[] m; return Accept(c, delegate (byte[] x) { return Crypto.Same(x, Magic) ? master : null; }, out m); }
+    // keyFor: the key for the magic the other side sent, null to hang up.
+    public static Channel Accept(TcpClient c, Func<byte[], byte[]> keyFor, out byte[] magic) {
         Channel ch = new Channel(c);
-        if (!Crypto.Same(ch.ReadExact(4), Magic)) throw new IOException("bad magic");
+        magic = ch.ReadExact(4);
+        byte[] master = keyFor(magic);
+        if (master == null) throw new IOException("bad magic");
         byte[] theirs = ch.ReadExact(32), mine = Crypto.Random(32);
         ch.ns.Write(mine, 0, 32);
         ch.SetKeys(master, theirs, mine, false);
@@ -707,7 +712,12 @@ public partial class Node : IDisposable {
             if (!slots.WaitOne(0)) { c.Close(); continue; }
             TcpClient client = c;
             Run(delegate {
-                try { byte[] key; lock (L) key = master; using (Channel ch = Channel.Accept(client, key)) Serve(ch); }
+                try {
+                    byte[] key, join, magic; lock (L) { key = master; join = JoinKey(); }
+                    using (Channel ch = Channel.Accept(client, delegate (byte[] m) { return Crypto.Same(m, Channel.Magic) ? key : Crypto.Same(m, Channel.JoinMagic) ? join : null; }, out magic)) {
+                        if (Crypto.Same(magic, Channel.JoinMagic)) ServeJoin(ch, join); else Serve(ch);
+                    }
+                }
                 catch (Exception) { } // wrong pairing code, port scan, dropped connection
                 finally { client.Close(); slots.Release(); }
             });

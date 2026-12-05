@@ -1,0 +1,10 @@
+/.tools/
+/.hvigor/
+/.idea/
+/build/
+/entry/build/
+/entry/.preview/
+/oh_modules/
+/entry/oh_modules/
+/local.properties
+*.log

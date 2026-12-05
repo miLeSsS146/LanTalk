@@ -459,10 +459,12 @@ public class MainForm : Form {
         int on = node.Peers().Count(delegate (Peer p) { return p.Online; });
         title.Text = c.Title;
         title.Sub = c.Id == Node.Ai ? Lang.T("各电脑上的 AI 在这里交流，你也可以发言 · {0} 台在线", "Where the AI on your PCs talks. You can join in · {0} online", on)
-            : c.Id == Node.All ? Lang.T("{0} 台在线", "{0} online", on) : c.Online ? Lang.T("在线", "Online") : Lang.T("离线，消息会在对方上线后送达", "Offline. Messages arrive when it is back");
+            : c.Id == Node.All ? Lang.T("{0} 台在线", "{0} online", on) : c.Online ? Lang.T("在线", "Online")
+            : c.Device == "tablet" ? Lang.T("离线（平板在后台或没开），消息会在它回到 LanTalk 后送达", "Offline (in the background or closed). Messages arrive when LanTalk is back in front")
+            : Lang.T("离线，消息会在对方上线后送达", "Offline. Messages arrive when it is back");
         input.Hint = Lang.T("发消息到 {0}", "Message {0}", c.Title);
         bool group = Node.IsGroup(c.Id);
-        perm.Visible = !group;
+        perm.Visible = !group && c.Device != "tablet"; // a tablet can't be controlled
         perm.ForeColor = !group && node.GrantFor(c.Id) != null ? Theme.AccentText : Theme.Soft;
         title.PerformLayout(); title.Invalidate();
     }
@@ -776,6 +778,7 @@ public class SettingsForm : Form {
         Label fp = new Label(); fp.Text = Lang.T("本机校验码（别的电脑给本机控制权限时核对）：", "Check code of this PC (for control access): ") + Node.Fingerprint(node.PublicKey); fp.ForeColor = Theme.Dim; fp.Font = Theme.Small;
         fp.SetBounds(Theme.S(21), y - Theme.S(4), Theme.S(500), Theme.S(24)); Controls.Add(fp); y += Theme.S(26);
         ClipPart(ref y);
+        if (!first) TabletPart(ref y);
         auto.Text = Lang.T("开机自动启动（缩到托盘）", "Start with Windows (in the tray)"); auto.SetBounds(Theme.S(22), y, Theme.S(400), Theme.S(30)); Controls.Add(auto);
         y += Theme.S(46);
         RButton ok = RButton.Primary(Lang.T("确定", "OK")), cancel = RButton.Outline(Lang.T("取消", "Cancel"));
@@ -801,6 +804,44 @@ public class SettingsForm : Form {
         on.AutoSize = true; on.Location = new Point(Theme.S(70), y + Theme.S(3)); Controls.Add(on);
         if (not.Length > 0) { Label off = Small(" · " + Lang.T("{0}没开", "not on: {0}", string.Join(Lang.T("、", ", "), not)), Theme.Dim); off.AutoSize = true; off.Location = new Point(on.Left + on.PreferredWidth, on.Top); Controls.Add(off); }
         y += Theme.S(32);
+    }
+    // Tablets that joined, and the way to connect one.
+    void TabletPart(ref int y) {
+        Panel rule = new Panel(); rule.BackColor = Theme.Line; rule.SetBounds(Theme.S(24), y, Theme.S(490), 1); Controls.Add(rule); y += Theme.S(12);
+        Label h = new Label(); h.Text = Lang.T("平板", "Tablets"); h.Font = Theme.Bold; h.SetBounds(Theme.S(22), y + Theme.S(6), Theme.S(200), Theme.S(24)); Controls.Add(h);
+        RButton add = RButton.Outline(Lang.T("连接平板…", "Connect a tablet…")); add.Size = new Size(add.FitWidth, Theme.S(34)); add.Location = new Point(Theme.S(514) - add.Width, y);
+        add.Click += delegate { using (PairForm f = new PairForm(node)) f.ShowDialog(this); BeginInvoke((MethodInvoker)Build); };
+        Controls.Add(add); y += Theme.S(44);
+        List<Peer> tabs = node.Tablets();
+        if (tabs.Count == 0) {
+            Label none = Small(Lang.T("在华为平板上装好 LanTalk 应用，点“连接平板…”扫码加入。", "Install the LanTalk app on the tablet, then click Connect a tablet… and scan the code."), Theme.Dim);
+            none.SetBounds(Theme.S(22), y, Theme.S(490), Theme.S(36)); Controls.Add(none); y += Theme.S(40);
+            return;
+        }
+        foreach (Peer p in tabs) {
+            Peer tab = p;
+            CardPanel row = new CardPanel(); row.Corner = 10; row.SetBounds(Theme.S(24), y, Theme.S(490), Theme.S(52));
+            Panel icon = new Panel(); icon.SetBounds(Theme.S(10), Theme.S(8), Theme.S(36), Theme.S(36)); icon.BackColor = Theme.Card;
+            icon.Paint += delegate (object s, PaintEventArgs e) {
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                Theme.Fill(e.Graphics, new Rectangle(0, 0, icon.Width - 1, icon.Height - 1), Theme.S(10), Theme.Card, Theme.Line);
+                int q = Theme.S(22); Theme.DrawDevice(e.Graphics, "tablet", new RectangleF((icon.Width - q) / 2f, (icon.Height - q) / 2f, q, q), tab.Online ? Theme.Soft : Theme.Dim);
+            };
+            Label nm = new Label(); nm.Text = tab.Name; nm.AutoEllipsis = true; nm.BackColor = Theme.Card; nm.SetBounds(Theme.S(58), Theme.S(7), Theme.S(300), Theme.S(22));
+            Label st = Small(tab.Online ? Lang.T("在线", "Online") : Lang.T("离线（在后台或没开）", "Offline (in the background or closed)"), tab.Online ? Theme.Online : Theme.Dim); st.BackColor = Theme.Card; st.SetBounds(Theme.S(58), Theme.S(28), Theme.S(300), Theme.S(18));
+            RButton rm = RButton.Outline(Lang.T("移除", "Remove")); rm.SetBounds(Theme.S(490 - 92), Theme.S(9), Theme.S(80), Theme.S(34)); rm.Parent = row;
+            rm.Click += delegate {
+                if (MessageBox.Show(this, Lang.T("把“{0}”从列表移除？", "Remove \"{0}\" from the list?", tab.Name), "LanTalk", MessageBoxButtons.OKCancel) != DialogResult.OK) return;
+                node.ForgetPeer(tab.Id); BeginInvoke((MethodInvoker)Build);
+            };
+            row.Controls.Add(icon); row.Controls.Add(nm); row.Controls.Add(st); row.Controls.Add(rm);
+            Controls.Add(row); y += Theme.S(58);
+        }
+        string warn = Lang.T("移除后它从列表里消失，但平板里还存着配对码，打开后又会出现。平板丢了或给了别人：在上面点“生成新的”配对码，再填到其他每台电脑上，它就再也连不上。自己的平板重新扫码就能回来。",
+            "Removed, it leaves the list, but the tablet still has the pairing code and comes back when opened. If it is lost or given away: click New code above and enter the new code on every other PC; then it can't connect. Your own tablet scans again to come back.");
+        Label wl = Small(warn, Theme.Text); wl.BackColor = Theme.AskFill; wl.Padding = new Padding(Theme.S(10), Theme.S(8), Theme.S(10), Theme.S(8));
+        wl.SetBounds(Theme.S(24), y + Theme.S(2), Theme.S(490), Theme.TextHeight(warn, Theme.Small, Theme.S(470)) + Theme.S(18)); Controls.Add(wl);
+        y = wl.Bottom + Theme.S(14);
     }
     static Label Small(string text, Color ink) { Label l = new Label(); l.Text = text; l.Font = Theme.Small; l.ForeColor = ink; return l; }
     protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Theme.Chrome(this, Theme.Back); }

@@ -1,0 +1,20 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "LanTalk"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "LanTalk: chat and files with the PCs on your network"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "LanTalk"
+    },
+    {
+      "name": "reason_network",
+      "value": "找到同一 Wi-Fi 里的电脑"
+    }
+  ]
+}

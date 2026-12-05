@@ -97,6 +97,7 @@ MONO = {
     'tower': frame(6, 2, 18, 22, 2.6) + [box(9, 5.6, 15, 7, .7), box(9, 8.6, 15, 10, .7), dot(12, 17.5, 1.25, 1.25)],
     'mini': frame(4, 5, 20, 19, 2.8) + [box(8, 8.6, 16, 10, .7), dot(12, 14.5, 1.25, 1.25)],
     'laptop': frame(4, 4, 20, 17, 2.4) + [rnd([(1.5, 18.4), (22.5, 18.4), (22.5, 19), (21.2, 20.2), (2.8, 20.2), (1.5, 19)], [.5, .5, .6, 1, 1, .6])],
+    'tablet': frame(2, 5, 22, 19, 2.6) + [dot(18.6, 12, 1.05, 1.05)],   # held sideways; only drawn in one colour (tablets join from the app)
 }
 NAMES = {'tower': tower, 'mini': mini, 'laptop': laptop}
 
@@ -134,6 +135,12 @@ def main():
         mono(name, 128, INK).save(os.path.join(OUT, name + '-mono-128.png'))
         with open(os.path.join(OUT, name + '.svg'), 'w', encoding='utf-8', newline='\n') as f:
             f.write('\n'.join(['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">'] + ['<path fill="#%02x%02x%02x" d="%s"/>' % (*c, path(p)) for p, c in fn(256)[1]] + ['</svg>', '']))
+        with open(os.path.join(OUT, name + '-mono.svg'), 'w', encoding='utf-8', newline='\n') as f:
+            f.write('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="%s"/></svg>\n' % ''.join(path(p) for p in MONO[name]))
+
+    for name in MONO:                       # one-colour only, no paper-cut version
+        if name in NAMES: continue
+        mono(name, 128, INK).save(os.path.join(OUT, name + '-mono-128.png'))
         with open(os.path.join(OUT, name + '-mono.svg'), 'w', encoding='utf-8', newline='\n') as f:
             f.write('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="%s"/></svg>\n' % ''.join(path(p) for p in MONO[name]))
 

@@ -163,6 +163,7 @@ static partial class Test {
         DeviceTests(A, B, code);
         SideTests(code);
         ClipTests(A, B);
+        TabletTests(code);
 
         // offline queue, restart
         B.Dispose();
@@ -212,6 +213,14 @@ static partial class Test {
         form.ToggleSide(); Pump(300); Save(form, file.Replace(".png", "-fold.png"));
         form.ResetSide(); Pump(100);
         using (SettingsForm s = new SettingsForm(A, true)) { s.StartPosition = FormStartPosition.Manual; s.Location = new Point(-5000, -5000); s.ShowInTaskbar = false; s.Show(); Pump(300); Save(s, file.Replace(".png", "-settings.png")); }
+        Node T = Make("MatePad Air", 47914, code, 47911); T.Cfg.Device = "tablet"; A.Cfg.Manual.Add("127.0.0.1:47914"); T.Start();
+        Until(delegate { return A.Tablets().Count == 1; }, 8);
+        using (SettingsForm s = new SettingsForm(A, false)) { s.StartPosition = FormStartPosition.Manual; s.Location = new Point(-5000, -5000); s.ShowInTaskbar = false; s.Show(); Pump(300); Save(s, file.Replace(".png", "-settings-tablet.png")); }
+        using (PairForm pf = new PairForm(A)) {
+            pf.StartPosition = FormStartPosition.Manual; pf.Location = new Point(-5000, -5000); pf.Show(); Pump(300); Save(pf, file.Replace(".png", "-pair.png"));
+            JoinRequest q = new JoinRequest(); q.Name = "MatePad Air"; q.Ip = "192.168.1.151"; pf.Ask(q); Pump(300); Save(pf, file.Replace(".png", "-pair-ask.png"));
+        }
+        T.Dispose();
         ClipIn ci = new ClipIn(); ci.Id = Util.NewId(); ci.From = B.Cfg.Id; ci.FromName = "台式机"; ci.Kind = "files";
         ClipData cd = new ClipData(A, ci, Path.Combine(root, "clipshot"), null); cd.Total = 2254857830; cd.Done = 1331439862; cd.Now = "设计稿 v3.psd"; cd.NowAt = 2; cd.Count = 3;
         using (ClipWait w = new ClipWait(cd, "台式机")) { w.Done = delegate { return false; }; w.Location = new Point(-5000, -5000); w.ShowInTaskbar = false; w.Show(); w.Refresh2(); Pump(300); Save(w, file.Replace(".png", "-clipwait.png")); w.Done = delegate { return true; }; }
