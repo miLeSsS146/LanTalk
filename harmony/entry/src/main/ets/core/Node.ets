@@ -293,8 +293,13 @@ export class Node {
         }
       } catch (e) { }
       const list = Array.from(map.values());
+      const known = new Set<string>(this.peers.map((p: Peer) => p.id));
       for (const m of list) {
         if (m.state === 'sending') m.state = 'queued';
+        if (m.pending.length > 0 && m.state === 'queued') { // waiting for PCs of an earlier network: they never come
+          m.pending = m.pending.filter((id: string) => known.has(id));
+          if (m.pending.length === 0) m.state = 'cancel';
+        }
         if (m.state === 'recv') { m.state = 'fail'; m.error = '传输中断'; }
       }
       this.history.set(conv, list);
