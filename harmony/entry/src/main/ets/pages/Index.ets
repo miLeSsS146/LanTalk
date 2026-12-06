@@ -60,6 +60,9 @@ struct Index {
   @State settingsOpen: boolean = false;
   @State newName: string = '';
   @State stayOnline: boolean = Node.get().cfg.stayOnline;
+  // A floating window is about 400 wide: one column, conversations behind a picker.
+  @State narrow: boolean = false;
+  @State pickerOpen: boolean = false;
   private seenCount: Map<string, number> = new Map<string, number>();
   private scroller: Scroller = new Scroller();
   private listener = (): void => { this.refresh(); };
@@ -111,7 +114,7 @@ struct Index {
   cur(t: number): Conv { return this.convs(t).find((c: Conv) => c.id === this.current) ?? this.convs(t)[0]; }
   msgs(t: number): ChatMsg[] { return this.node.list(this.current).slice(-200); }
   pick(id: string): void {
-    this.current = id; this.seenCount.set(id, this.node.list(id).filter((m: ChatMsg) => m.from !== this.node.cfg.id).length);
+    this.current = id; this.pickerOpen = false; this.seenCount.set(id, this.node.list(id).filter((m: ChatMsg) => m.from !== this.node.cfg.id).length);
     this.refresh();
     setTimeout((): void => { this.scroller.scrollEdge(Edge.Bottom); }, 50);
   }
@@ -214,10 +217,115 @@ struct Index {
   // ---- views ----
   build() {
     Stack() {
-      if (this.joined) { this.MainView() } else { this.JoinView() }
+      if (this.joined) {
+        if (this.narrow) { this.NarrowView() } else { this.MainView() }
+      } else { this.JoinView() }
       if (this.joined && this.shared.length > 0) { this.ShareSheet() }
       if (this.joined && this.settingsOpen) { this.Settings() }
     }.width('100%').height('100%').backgroundColor(C.back)
+    .onAreaChange((o: Area, n: Area) => { this.narrow = (n.width as number) < 600; })
+  }
+
+  onlineCount(t: number): number { return this.node.peers.filter((p: Peer) => p.online()).length; }
+  ago(t: number): string {
+    const s = (Date.now() - t) / 1000;
+    if (s < 60) return '刚刚';
+    if (s < 3600) return Math.floor(s / 60) + ' 分钟前';
+    return hhmm(t);
+  }
+  othersUnread(t: number): number {
+    let n = 0;
+    this.unread.forEach((v: number, k: string) => { if (k !== this.current) n += v; });
+    return n;
+  }
+
+  // ---- floating window ----
+  @Builder NarrowView() {
+    Column() {
+      Row({ space: 10 }) {
+        Column() {
+          Text('LanTalk').fontSize(19).fontColor(C.text)
+          Text(this.onlineCount(this.tick) > 0 ? this.onlineCount(this.tick) + ' 台电脑在线' : '没有电脑在线').fontSize(12)
+            .fontColor(this.onlineCount(this.tick) > 0 ? C.online : C.dim)
+        }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+        Button() { Image($r('app.media.ic_settings')).width(20).height(20) }.type(ButtonType.Normal).width(44).height(44).borderRadius(12)
+          .backgroundColor(Color.Transparent).onClick(() => { this.newName = this.node.cfg.name; this.settingsOpen = true; })
+      }.height(56).width('100%').padding({ left: 18, right: 10 })
+      if (this.netError.length > 0) {
+        Text(this.netError).fontSize(13).fontColor(C.bad).lineHeight(20).width('100%').padding({ left: 18, right: 18, bottom: 6 })
+      }
+      if (this.clipNote !== null) { this.ClipCard(this.clipNote as ClipNote) }
+      Row({ space: 12 }) {
+        PasteButton({ icon: PasteIconStyle.LINES, text: PasteDescription.PASTE, buttonType: ButtonType.Normal })
+          .backgroundColor(C.side).fontColor(C.text).iconColor(C.text).fontSize(16).fontWeight(FontWeight.Bold).height(44).borderRadius(12)
+          .padding({ left: 16, right: 16 })
+          .onClick((e: ClickEvent, r: PasteButtonOnClickResult) => { if (r === PasteButtonOnClickResult.SUCCESS) this.pasteFromTablet(); })
+        Text('把平板上复制的文字发到电脑的剪贴板').fontSize(13).lineHeight(18).fontColor(C.dim).layoutWeight(1)
+      }.width('100%').padding({ left: 14, right: 14 }).margin({ top: 10 })
+      Divider().color(C.line).margin({ left: 14, right: 14, top: 14 })
+      this.ConvPicker()
+      if (this.pickerOpen) {
+        List() {
+          ForEach(this.convs(this.tick), (c: Conv) => { ListItem() { this.SideRow(c) } },
+            (c: Conv) => 'p' + c.id + c.title + c.online + c.unread + (c.id === this.current))
+        }.layoutWeight(1).width('100%').scrollBar(BarState.Off)
+      } else {
+        List({ scroller: this.scroller, space: 10, initialIndex: Math.max(0, this.msgs(this.tick).length - 1) }) {
+          ForEach(this.msgs(this.tick), (m: ChatMsg) => { ListItem() { this.Bubble(m) } }, (m: ChatMsg) => 'n' + m.id + m.state + m.done)
+        }.layoutWeight(1).width('100%').padding({ left: 14, right: 14, top: 6, bottom: 6 })
+        this.SlimComposer()
+      }
+    }.width('100%').height('100%')
+  }
+  @Builder ClipCard(n: ClipNote) {
+    Column({ space: 8 }) {
+      Row({ space: 8 }) {
+        Image($r('app.media.ic_clip_clay')).width(16).height(16)
+        Text('电脑剪贴板 · ' + n.fromName + ' · ' + this.ago(n.at)).fontSize(13).fontColor(C.dim).layoutWeight(1)
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        Button() { Image($r('app.media.ic_close')).width(14).height(14) }.type(ButtonType.Circle).width(32).height(32)
+          .backgroundColor(Color.Transparent).onClick(() => { this.node.clip = null; this.refresh(); })
+      }.width('100%')
+      if (n.kind === 'text') {
+        Text(n.text).fontSize(16).lineHeight(24).fontColor(C.text).maxLines(3).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
+      } else {
+        Text(n.kind === 'image' ? '一张图片' : n.count + ' 个文件，请在电脑上发送').fontSize(15).fontColor(C.soft)
+      }
+      if (n.kind !== 'files') {
+        Button('放到平板剪贴板').type(ButtonType.Normal).height(40).borderRadius(10).backgroundColor(C.side).fontColor(C.text).fontSize(15)
+          .border({ width: 1, color: C.line }).onClick(() => this.clipToTablet(n))
+      }
+    }.alignItems(HorizontalAlign.Start).margin({ left: 14, right: 14, top: 4 }).padding({ left: 16, right: 8, top: 10, bottom: 14 })
+    .backgroundColor(Color.White).borderRadius(16).border({ width: 1, color: C.line })
+  }
+  @Builder ConvPicker() {
+    Row({ space: 10 }) {
+      Column() { Image(this.cur(this.tick).icon).width(16).height(16) }.width(28).height(28).borderRadius(8).justifyContent(FlexAlign.Center)
+        .backgroundColor(this.cur(this.tick).tile === 'clay' ? C.clay : this.cur(this.tick).tile === 'olive' ? C.olive : Color.White)
+        .border({ width: this.cur(this.tick).tile === '' ? 1 : 0, color: C.line })
+      Text(this.cur(this.tick).title).fontSize(16).fontWeight(FontWeight.Bold).fontColor(C.text).maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis }).constraintSize({ maxWidth: 220 })
+      Image($r('app.media.ic_chevron')).width(14).height(14).rotate({ angle: this.pickerOpen ? 180 : 0 })
+      Blank()
+      if (!this.pickerOpen && this.othersUnread(this.tick) > 0) {
+        Text(this.othersUnread(this.tick) > 99 ? '99+' : this.othersUnread(this.tick).toString()).fontSize(12).fontColor(Color.White)
+          .backgroundColor(C.accentDown).borderRadius(10).height(20).constraintSize({ minWidth: 22 }).padding({ left: 6, right: 6 }).textAlign(TextAlign.Center)
+      }
+    }.height(44).padding({ left: 10, right: 10 }).margin({ left: 8, right: 8, top: 8 }).borderRadius(12).width('auto').alignSelf(ItemAlign.Start)
+    .onClick(() => { this.pickerOpen = !this.pickerOpen; })
+  }
+  @Builder SlimComposer() {
+    Row({ space: 4 }) {
+      TextInput({ placeholder: '发消息', text: this.draft }).fontSize(15).backgroundColor(Color.Transparent).layoutWeight(1).height(40)
+        .padding({ left: 4, right: 4 }).onChange((v: string) => { this.draft = v; }).onSubmit(() => this.send())
+      Button() { Image($r('app.media.ic_photo')).width(20).height(20) }.type(ButtonType.Normal).width(40).height(40).borderRadius(10)
+        .backgroundColor(Color.Transparent).onClick(() => this.pickPhotos())
+      Button() { Image($r('app.media.ic_file')).width(20).height(20) }.type(ButtonType.Normal).width(40).height(40).borderRadius(10)
+        .backgroundColor(Color.Transparent).onClick(() => this.pickFiles())
+      Button() { Image($r('app.media.ic_send')).width(16).height(16) }.type(ButtonType.Normal).width(44).height(40).borderRadius(10)
+        .backgroundColor(C.accent).enabled(this.draft.trim().length > 0).opacity(this.draft.trim().length > 0 ? 1 : 0.5).onClick(() => this.send())
+    }.margin({ left: 12, right: 12, top: 6, bottom: 12 }).padding({ left: 10, right: 6, top: 6, bottom: 6 })
+    .backgroundColor(Color.White).borderRadius(16).border({ width: 1, color: C.line })
   }
 
   @Builder JoinView() {
@@ -263,7 +371,8 @@ struct Index {
             Text(this.joinMsg).fontSize(15).fontColor(this.joinBusy ? C.soft : C.bad).lineHeight(22).layoutWeight(1)
           }.width('100%')
         }
-      }.layoutWeight(1).padding({ left: 80, right: 64, top: 72, bottom: 48 }).alignItems(HorizontalAlign.Start)
+      }.layoutWeight(1).padding(this.narrow ? { left: 20, right: 20, top: 28, bottom: 20 } : { left: 80, right: 64, top: 72, bottom: 48 }).alignItems(HorizontalAlign.Start)
+      if (!this.narrow) {
       Column({ space: 30 }) {
         Text('怎么连').fontSize(14).fontColor(C.dim)
         this.Step('1', '在任意一台电脑上', '打开 LanTalk → 设置 → 连接平板，屏幕上会出现二维码。')
@@ -274,6 +383,7 @@ struct Index {
           .padding({ left: 16, right: 16, top: 14, bottom: 14 }).borderRadius(12).backgroundColor(C.note).width('100%')
       }.width(470).height('100%').backgroundColor(C.side).padding({ left: 48, right: 48, top: 72, bottom: 48 })
       .alignItems(HorizontalAlign.Start).border({ width: { left: 1 }, color: C.line })
+      }
     }.width('100%').height('100%').alignItems(VerticalAlign.Top)
   }
   @Builder Step(n: string, head: string, body: string) {
@@ -382,13 +492,13 @@ struct Index {
   @Builder Bubble(m: ChatMsg) {
     Column({ space: 4 }) {
       Text(m.from === this.node.cfg.id ? hhmm(m.time) + this.stateText(m) : (m.fromName + (m.agent.length > 0 ? ' · ' + m.agent : '') + '　' + hhmm(m.time)))
-        .fontSize(13).fontColor(m.state === 'fail' ? C.bad : C.dim)
+        .fontSize(this.narrow ? 12 : 13).fontColor(m.state === 'fail' ? C.bad : C.dim)
       if (m.kind === 'text') {
-        Text(m.text).fontSize(16).lineHeight(24).fontColor(C.text).copyOption(CopyOptions.LocalDevice)
-          .padding({ left: 16, right: 16, top: 12, bottom: 12 }).borderRadius(14)
+        Text(m.text).fontSize(this.narrow ? 15 : 16).lineHeight(this.narrow ? 22 : 24).fontColor(C.text).copyOption(CopyOptions.LocalDevice)
+          .padding(this.narrow ? { left: 12, right: 12, top: 8, bottom: 8 } : { left: 16, right: 16, top: 12, bottom: 12 }).borderRadius(this.narrow ? 12 : 14)
           .backgroundColor(m.from === this.node.cfg.id ? C.mine : (m.agent.length > 0 ? C.agentFill : C.side))
           .border({ width: m.from === this.node.cfg.id ? 0 : 1, color: m.agent.length > 0 ? C.agentLine : C.line })
-          .constraintSize({ maxWidth: '72%' })
+          .constraintSize({ maxWidth: this.narrow ? '88%' : '72%' })
       } else {
         this.FileBubble(m)
       }
@@ -402,6 +512,19 @@ struct Index {
     return '';
   }
   @Builder FileBubble(m: ChatMsg) {
+    Column({ space: 10 }) {
+      Row({ space: 12 }) {
+        this.FileBody(m)
+        if (!this.narrow) { this.FileActs(m) }
+      }
+      if (this.narrow && this.hasActs(m)) { this.FileActs(m) }
+    }.alignItems(HorizontalAlign.Start).padding(10).borderRadius(14).backgroundColor(m.from === this.node.cfg.id ? C.mine : C.side)
+    .border({ width: m.from === this.node.cfg.id ? 0 : 1, color: C.line })
+  }
+  hasActs(m: ChatMsg): boolean {
+    return (m.state === 'ok' && m.from !== this.node.cfg.id) || (m.state === 'fail' && m.from === this.node.cfg.id);
+  }
+  @Builder FileBody(m: ChatMsg) {
     Row({ space: 12 }) {
       if (isImage(m.text) && m.path.length > 0 && (m.state === 'ok' || m.from === this.node.cfg.id)) {
         Image(fileUri.getUriFromPath(m.path)).width(64).height(64).borderRadius(10).objectFit(ImageFit.Cover)
@@ -411,12 +534,16 @@ struct Index {
       Column({ space: 6 }) {
         Text(m.text).fontSize(16).fontColor(C.text).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         if (m.state === 'sending' || m.state === 'recv') {
-          Progress({ value: m.done, total: Math.max(1, m.size), type: ProgressType.Linear }).color(C.accent).width(220)
+          Progress({ value: m.done, total: Math.max(1, m.size), type: ProgressType.Linear }).color(C.accent).width(this.narrow ? 180 : 220)
           Text((m.state === 'recv' ? '接收中 ' : '发送中 ') + size(m.done) + ' / ' + size(m.size)).fontSize(13).fontColor(C.dim)
         } else {
           Text(size(m.size) + (m.state === 'ok' ? (m.from === this.node.cfg.id ? ' · 已送达' : ' · 已收到') : m.state === 'fail' ? ' · 失败：' + m.error : ' · 等对方上线')).fontSize(13).fontColor(C.dim)
         }
-      }.alignItems(HorizontalAlign.Start).constraintSize({ maxWidth: 300 })
+      }.alignItems(HorizontalAlign.Start).constraintSize({ maxWidth: this.narrow ? 220 : 300 })
+    }
+  }
+  @Builder FileActs(m: ChatMsg) {
+    Row({ space: 8 }) {
       if (m.state === 'ok' && m.from !== this.node.cfg.id) {
         Button('打开').type(ButtonType.Normal).height(44).borderRadius(10).backgroundColor(Color.White).fontColor(C.text).border({ width: 1, color: C.sand }).onClick(() => this.open(m))
         Button('存到“文件”').type(ButtonType.Normal).height(44).borderRadius(10).backgroundColor(Color.White).fontColor(C.text).border({ width: 1, color: C.sand }).onClick(() => this.saveOut(m))
@@ -424,8 +551,7 @@ struct Index {
       if (m.state === 'fail' && m.from === this.node.cfg.id) {
         Button('重发').type(ButtonType.Normal).height(44).borderRadius(10).backgroundColor(Color.White).fontColor(C.text).border({ width: 1, color: C.sand }).onClick(() => { this.node.retry(m); })
       }
-    }.padding(10).borderRadius(14).backgroundColor(m.from === this.node.cfg.id ? C.mine : C.side)
-    .border({ width: m.from === this.node.cfg.id ? 0 : 1, color: C.line })
+    }
   }
 
   @Builder Tool(icon: Resource, label: string, act: () => void) {
@@ -455,6 +581,7 @@ struct Index {
 
   @Builder Settings() {
     Column() {
+      Scroll() {
       Column({ space: 18 }) {
         Text('设置').fontSize(24).fontColor(C.text)
         Column({ space: 8 }) {
@@ -487,7 +614,9 @@ struct Index {
         }.alignItems(HorizontalAlign.Start).width('100%')
         Button('关闭').type(ButtonType.Normal).height(48).width(120).borderRadius(12).backgroundColor(Color.Transparent).fontColor(C.accentText)
           .onClick(() => { this.settingsOpen = false; })
-      }.width(560).padding(28).backgroundColor(C.back).borderRadius(24).alignItems(HorizontalAlign.Start).onClick(() => { })
+      }.width('100%').padding(this.narrow ? 20 : 28).alignItems(HorizontalAlign.Start)
+      }.width(this.narrow ? '94%' : 560).constraintSize({ maxHeight: '94%' }).backgroundColor(C.back).borderRadius(24)
+      .scrollBar(BarState.Off).onClick(() => { })
     }.width('100%').height('100%').backgroundColor('#99000000').justifyContent(FlexAlign.Center)
     .onClick(() => { this.settingsOpen = false; })
   }
@@ -527,7 +656,7 @@ struct Index {
             .type(ButtonType.Normal).height(56).borderRadius(14).backgroundColor(C.accent).fontColor(Color.White).fontSize(18).layoutWeight(2)
             .enabled(this.shareTo.length > 0).onClick(() => this.sendShared())
         }.width('100%')
-      }.width(640).padding({ left: 28, right: 28, top: 22, bottom: 26 }).backgroundColor(C.back).borderRadius({ topLeft: 28, topRight: 28 })
+      }.width(this.narrow ? '100%' : 640).padding(this.narrow ? { left: 16, right: 16, top: 18, bottom: 18 } : { left: 28, right: 28, top: 22, bottom: 26 }).backgroundColor(C.back).borderRadius({ topLeft: 28, topRight: 28 })
     }.width('100%').height('100%').backgroundColor('#99000000')
   }
   sendShared(): void {
