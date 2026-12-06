@@ -6,7 +6,7 @@ import { cameraPicker, camera } from '@kit.CameraKit';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { image } from '@kit.ImageKit';
 import { promptAction } from '@kit.ArkUI';
-import { AI, ALL, ChatMsg, ClipNote, Node, Peer } from '../core/Node';
+import { AI, ALL, ChatMsg, ClipNote, Node, Peer, VERSION } from '../core/Node';
 import { SharedItem, intoOutbox, isImage, mimeOf, nameOf } from '../core/Share';
 import { C } from '../core/Look';
 import EntryAbility from '../entryability/EntryAbility';
@@ -60,6 +60,9 @@ struct Index {
   @State settingsOpen: boolean = false;
   @State newName: string = '';
   @State stayOnline: boolean = Node.get().cfg.stayOnline;
+  @State autoClip: boolean = Node.get().cfg.autoClip;
+  @State putId: string = '';                     // the PC copy that is on the tablet's clipboard now
+  private autoTried: string = '';                // tried once on its own; after that the button is there
   // A floating window is about 400 wide: one column, conversations behind a picker.
   @State narrow: boolean = false;
   @State pickerOpen: boolean = false;
@@ -93,6 +96,11 @@ struct Index {
     }
     this.unread = u;
     this.clipNote = this.node.clip;
+    const n = this.node.clip;
+    if (n !== null && this.node.cfg.autoClip && n.kind !== 'files' && n.id !== this.putId && n.id !== this.autoTried) {
+      this.autoTried = n.id;
+      this.clipToTablet(n, true);
+    }
     this.netError = this.node.lastError;
     this.tick++;
   }
@@ -187,17 +195,19 @@ struct Index {
   }
 
   // ---- what arrives ----
-  clipToTablet(n: ClipNote): void {
+  // auto: done by itself when the copy arrives; it says nothing unless it fails, the card shows it.
+  clipToTablet(n: ClipNote, auto: boolean = false): void {
     const pb = pasteboard.getSystemPasteboard();
     if (n.kind === 'text') {
-      pb.setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, n.text)).then(() => { this.toast('已放到平板剪贴板'); this.node.clip = null; this.refresh(); });
+      pb.setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, n.text)).then(() => { this.putId = n.id; })
+        .catch((e: Error) => { this.toast('放不进平板剪贴板：' + e.message); });
     } else if (n.kind === 'image') {
-      this.toast('正在取图片…');
+      if (!auto) this.toast('正在取图片…');
       this.node.fetchClipImage(n).then(async (png: Uint8Array) => {
         const pm = await image.createImageSource(png.buffer.slice(png.byteOffset, png.byteOffset + png.byteLength)).createPixelMap();
         await pb.setData(pasteboard.createData(pasteboard.MIMETYPE_PIXELMAP, pm));
-        this.toast('图片已放到平板剪贴板'); this.node.clip = null; this.refresh();
-      }).catch((e: Error) => { this.toast('取不到：' + e.message); });
+        this.putId = n.id;
+      }).catch((e: Error) => { this.toast('图片取不到：' + e.message); });
     }
   }
   open(m: ChatMsg): void {
@@ -245,7 +255,7 @@ struct Index {
       Row({ space: 10 }) {
         Column() {
           Text('LanTalk').fontSize(19).fontColor(C.text)
-          Text(this.onlineCount(this.tick) > 0 ? this.onlineCount(this.tick) + ' 台电脑在线' : '没有电脑在线').fontSize(12)
+          Text(this.onlineCount(this.tick) > 0 ? this.onlineCount(this.tick) + ' 台电脑在线' : Date.now() - this.node.wokeAt < 6000 ? '正在连电脑…' : '没有电脑在线').fontSize(12)
             .fontColor(this.onlineCount(this.tick) > 0 ? C.online : C.dim)
         }.alignItems(HorizontalAlign.Start).layoutWeight(1)
         Button() { Image($r('app.media.ic_settings')).width(20).height(20) }.type(ButtonType.Normal).width(44).height(44).borderRadius(12)
@@ -291,7 +301,12 @@ struct Index {
       } else {
         Text(n.kind === 'image' ? '一张图片' : n.count + ' 个文件，请在电脑上发送').fontSize(15).fontColor(C.soft)
       }
-      if (n.kind !== 'files') {
+      if (n.kind !== 'files' && this.putId === n.id) {
+        Row({ space: 6 }) {
+          Image($r('app.media.ic_check_olive')).width(14).height(14).margin({ top: 3 })
+          Text('已放到平板剪贴板。把窗口甩回屏幕边上，去笔记里长按粘贴。').fontSize(13).lineHeight(20).fontColor(C.online).layoutWeight(1)
+        }.alignItems(VerticalAlign.Top).width('100%')
+      } else if (n.kind !== 'files') {
         Button('放到平板剪贴板').type(ButtonType.Normal).height(40).borderRadius(10).backgroundColor(C.side).fontColor(C.text).fontSize(15)
           .border({ width: 1, color: C.line }).onClick(() => this.clipToTablet(n))
       }
@@ -477,7 +492,12 @@ struct Index {
         Span(n.fromName + ' 刚复制了' + (n.kind === 'text' ? '：' : n.kind === 'image' ? '一张图片' : ' ' + n.count + ' 个文件')).fontColor(C.dim)
         if (n.kind === 'text') { Span(n.text.replace(/\s+/g, ' ')).fontColor(C.text) }
       }.fontSize(16).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
-      if (n.kind !== 'files') {
+      if (n.kind !== 'files' && this.putId === n.id) {
+        Row({ space: 6 }) {
+          Image($r('app.media.ic_check_olive')).width(16).height(16)
+          Text('已放到平板剪贴板').fontSize(14).fontColor(C.online)
+        }
+      } else if (n.kind !== 'files') {
         Button('放到平板剪贴板').type(ButtonType.Normal).height(44).borderRadius(10).backgroundColor(C.side).fontColor(C.text)
           .border({ width: 1, color: C.line }).onClick(() => this.clipToTablet(n))
       } else {
@@ -595,8 +615,16 @@ struct Index {
         }.alignItems(HorizontalAlign.Start).width('100%')
         Row({ space: 12 }) {
           Column({ space: 4 }) {
-            Text('切到后台后多在线几分钟').fontSize(16).fontColor(C.text)
-            Text('切到别的应用后，鸿蒙最多再给几分钟网络，期间消息和剪贴板照常收到；通知栏会有一条 LanTalk 的提示。之后显示离线，回到 LanTalk 时自动收齐，电脑上 10 分钟内复制的东西也会马上提示。').fontSize(13).fontColor(C.dim).lineHeight(20)
+            Text('电脑复制后自动放到平板剪贴板').fontSize(16).fontColor(C.text)
+            Text('开着时，电脑上一复制，平板剪贴板里就有，在别的应用里直接粘贴。关掉的话，要点聊天上方的“放到平板剪贴板”。').fontSize(13).fontColor(C.dim).lineHeight(20)
+          }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+          Toggle({ type: ToggleType.Switch, isOn: this.autoClip }).selectedColor(C.accent)
+            .onChange((on: boolean) => { this.autoClip = on; this.node.cfg.autoClip = on; this.node.save(); })
+        }.width('100%').alignItems(VerticalAlign.Top)
+        Row({ space: 12 }) {
+          Column({ space: 4 }) {
+            Text('切到后台后多在线一会儿').fontSize(16).fontColor(C.text)
+            Text('切到别的应用或缩到屏幕边上后，鸿蒙大约再给十分钟网络，之后让它休息；通知栏会有一条 LanTalk 的提示。休息时电脑发的东西会等着，一点开就到。').fontSize(13).fontColor(C.dim).lineHeight(20)
           }.alignItems(HorizontalAlign.Start).layoutWeight(1)
           Toggle({ type: ToggleType.Switch, isOn: this.stayOnline }).selectedColor(C.accent)
             .onChange((on: boolean) => {
@@ -605,7 +633,9 @@ struct Index {
               if (a !== undefined) a.keepOnline();
             })
         }.width('100%')
-        Text('本机地址 ' + this.node.localIp() + ' · 端口 47820 · LanTalk 平板版 0.3.0').fontSize(14).fontColor(C.dim)
+        Text('边用笔记等应用边拿电脑剪贴板：从屏幕左边或右边向里滑，滑出侧边栏后把 LanTalk 拖出来变成悬浮窗，再按住顶上的小横条甩到屏幕边上缩起来。要用时点一下边上的灰条，一两秒后电脑刚复制的东西就在平板剪贴板里了，再甩回去。悬浮窗一直开着就一直在线。')
+          .fontSize(14).lineHeight(22).fontColor(C.soft).padding({ left: 14, right: 14, top: 12, bottom: 12 }).borderRadius(12).backgroundColor(C.note).width('100%')
+        Text('本机地址 ' + this.node.localIp() + ' · 端口 47820 · LanTalk 平板版 ' + VERSION).fontSize(14).fontColor(C.dim)
         Column({ space: 8 }) {
           Button('重新加入（换一组电脑，或电脑换了配对码）').type(ButtonType.Normal).height(52).width('100%').borderRadius(12)
             .backgroundColor(C.side).fontColor(C.text).border({ width: 1, color: C.sand })

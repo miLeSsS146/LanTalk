@@ -10,7 +10,7 @@ import { concat, fromUtf8, same, toBuffer, utf8 } from './Bytes';
 export const PORT = 47820;
 export const ALL = 'all';
 export const AI = 'ai';
-export const VERSION = '0.3.0';
+export const VERSION = '0.3.2';
 const CHUNK = 256 * 1024;
 const MAX_TEXT = 100000;
 
@@ -62,6 +62,7 @@ class Config {
   name: string = '';
   code: string = '';
   stayOnline: boolean = true;   // keep the network in the background (a continuous task)
+  autoClip: boolean = true;     // put what a PC copies on the tablet's clipboard at once
   peers: SavedPeer[] = [];
 }
 
@@ -84,6 +85,7 @@ export class Node {
   private running = false;
   private listeners: (() => void)[] = [];
   clip: ClipNote | null = null;
+  wokeAt: number = 0;          // when the app last came to the front; the PCs answer within a second or two
   lastError: string = '';
 
   // ---- setup ----
@@ -92,7 +94,7 @@ export class Node {
     try {
       const t = fs.readTextSync(this.dir + '/config.json');
       const c = JSON.parse(t) as Config;
-      this.cfg.id = c.id ?? ''; this.cfg.name = c.name ?? ''; this.cfg.code = c.code ?? ''; this.cfg.peers = c.peers ?? []; this.cfg.stayOnline = c.stayOnline ?? true;
+      this.cfg.id = c.id ?? ''; this.cfg.name = c.name ?? ''; this.cfg.code = c.code ?? ''; this.cfg.peers = c.peers ?? []; this.cfg.stayOnline = c.stayOnline ?? true; this.cfg.autoClip = c.autoClip ?? true;
     } catch (e) { }
     if (!isId(this.cfg.id)) { this.cfg.id = newId(); this.save(); }
     this.peers = [];
@@ -194,7 +196,7 @@ export class Node {
     this.pump();
     this.changed();
   }
-  wake(): void { if (this.running) { this.hello(false); this.pump(); } }
+  wake(): void { this.wokeAt = Date.now(); if (this.running) { this.hello(false); this.pump(); } }
   async stop(): Promise<void> {
     if (!this.running) return;
     this.running = false;
