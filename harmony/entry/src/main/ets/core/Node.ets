@@ -223,7 +223,21 @@ export class Node {
     } catch (e) { }
     return r;
   }
-  private hellos = 0;
+  // A little of the sweep with each hello, and only while a PC is missing: hundreds of packets at once to addresses
+  // nobody has fill the socket's buffer while the system looks for them, and the send then waits on the UI thread.
+  private sweepList: string[] = [];
+  private sweepAt = 0;
+  private sweepStarted = 0;
+  private sweepSome(): string[] {
+    if (this.peers.length > 0 && this.peers.every((p: Peer) => p.online())) return [];
+    if (this.sweepAt >= this.sweepList.length) {
+      if (Date.now() - this.sweepStarted < 60000) return [];
+      this.sweepList = this.sweep(); this.sweepAt = 0; this.sweepStarted = Date.now();
+    }
+    const r = this.sweepList.slice(this.sweepAt, this.sweepAt + 24);
+    this.sweepAt += 24;
+    return r;
+  }
   private broadcasts(): string[] {
     const r: string[] = [];
     try {
@@ -255,7 +269,7 @@ export class Node {
     const to: string[] = [];
     for (const p of this.peers) if (p.ip.length > 0) to.push(p.ip + ':' + p.port);
     for (const a of this.broadcasts()) to.push(a + ':' + PORT);
-    if (!bye && this.hellos++ % 10 === 0) for (const a of this.sweep()) to.push(a + ':' + PORT);
+    if (!bye) for (const a of this.sweepSome()) to.push(a + ':' + PORT);
     const sends: Promise<void>[] = []; // all at once: a send to an address nobody has can wait a long time
     for (const t of Array.from(new Set<string>(to))) {
       const i = t.lastIndexOf(':');
