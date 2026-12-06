@@ -10,7 +10,7 @@ import { concat, fromUtf8, same, toBuffer, utf8 } from './Bytes';
 export const PORT = 47820;
 export const ALL = 'all';
 export const AI = 'ai';
-export const VERSION = '0.3.2';
+export const VERSION = '0.3.3';
 const CHUNK = 256 * 1024;
 const MAX_TEXT = 100000;
 
@@ -174,8 +174,13 @@ export class Node {
         await u.bind(at);
         const ux: socket.UDPExtraOptions = { broadcast: true };
         await u.setExtraOptions(ux);
-        u.on('message', (v: socket.SocketMessageInfo) => { this.heard(new Uint8Array(v.message), v.remoteInfo.address); });
-        this.udp = u;
+        let self = false;
+        u.on('message', (v: socket.SocketMessageInfo) => {
+          this.heardAt = Date.now();
+          if (!self && v.remoteInfo.address === '127.0.0.1') { self = true; hilog.info(0x4c54, 'LanTalk', 'udp: hears itself'); }
+          this.heard(new Uint8Array(v.message), v.remoteInfo.address);
+        });
+        this.udp = u; this.heardAt = Date.now(); this.deafTicks = 0;
       }
       if (this.lastError.startsWith('网络端口')) this.lastError = '';
     } catch (e) {
@@ -189,12 +194,33 @@ export class Node {
     this.key = master(this.cfg.code); this.disc = discoveryKey(this.key);
     await this.sockets();
     this.hello(false);
+    this.tickAt = Date.now();
     this.timer = setInterval(() => {
+      this.checkDeaf();
       if (this.udp === null || this.server === null) this.sockets();
       this.hello(false); this.pump(); this.changed();
     }, 3000);
     this.pump();
     this.changed();
+  }
+  // After a long day of going in and out of the background the UDP socket once stopped handing over what arrived:
+  // the system's queue for it sat full, every hello was dropped and all the PCs showed offline while they were there.
+  // Each hello also goes to the tablet itself, so something always comes back; when nothing has for about 15 seconds
+  // of running (time frozen in the background doesn't count), the socket is closed and opened again.
+  private heardAt = 0;
+  private tickAt = 0;
+  private deafTicks = 0;
+  private checkDeaf(): void {
+    const now = Date.now(), prev = this.tickAt;
+    this.tickAt = now;
+    if (this.udp === null || now - prev > 10000) { this.deafTicks = 0; return; }
+    this.deafTicks = this.heardAt >= prev ? 0 : this.deafTicks + 1;
+    if (this.deafTicks < 5) return;
+    hilog.warn(0x4c54, 'LanTalk', 'udp: nothing for %{public}d ms, opening it again', now - this.heardAt);
+    const u = this.udp;
+    this.udp = null; this.deafTicks = 0;
+    try { u.off('message'); } catch (e) { }
+    u.close().catch(() => { });
   }
   wake(): void { this.wokeAt = Date.now(); if (this.running) { this.hello(false); this.pump(); } }
   async stop(): Promise<void> {
@@ -269,6 +295,7 @@ export class Node {
     const to: string[] = [];
     for (const p of this.peers) if (p.ip.length > 0) to.push(p.ip + ':' + p.port);
     for (const a of this.broadcasts()) to.push(a + ':' + PORT);
+    if (!bye) to.push('127.0.0.1:' + PORT); // comes back to us: proof the socket still hears (checkDeaf)
     if (!bye) for (const a of this.sweepSome()) to.push(a + ':' + PORT);
     const sends: Promise<void>[] = []; // all at once: a send to an address nobody has can wait a long time
     for (const t of Array.from(new Set<string>(to))) {
