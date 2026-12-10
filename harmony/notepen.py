@@ -13,16 +13,18 @@ and turns drawing commands into strokes. All coordinates are screen pixels of th
 
 OPS, one JSON object each:
   {"op":"tool","name":"pen|pencil|marker|eraser|lasso|text|shape"}   pick a tool on the Notes toolbar
-  {"op":"color","n":1}                   1..3: the three colour dots right of the pen tool (black, red, yellow by default)
+  {"op":"color","n":1}                   1..3: the three colour dots at the right end of the toolbar (the tool's favourites)
+  {"op":"color","name":"red"}            or "#1E60E0": opens the tool's panel and taps the nearest colour dot there
+                                         (pen, pencil, marker, shape); names: black red blue green yellow purple pink cyan
   {"op":"stroke","pts":[[x,y],...]}      one stroke through the points (straight between them)
   {"op":"curve","pts":[[x,y],...]}       one smooth stroke through the points
   {"op":"line","a":[x,y],"b":[x,y]}
   {"op":"arrow","a":[x,y],"b":[x,y],"head":40}           also with "via":[[x,y],...] for a bent / curved arrow
   {"op":"rect","a":[x,y],"b":[x,y],"r":0}                r = corner radius
   {"op":"ellipse","c":[x,y],"rx":100,"ry":60}
-     line, straight arrow, square rect and ellipse are drawn with Notes' shape tool, which turns them into exact
-     shapes (a pen stroke is smoothed by Notes at corners, so one-stroke boxes come out bent). Add "color":1..3 to
-     pick the shape tool's colour; add "pen":true to draw with the current pen instead. Curves, curved arrows and
+     line, straight arrow, square rect and ellipse are drawn with Notes' shape tool (一笔成形), which turns them into exact
+     shapes; an arrow is one stroke: the line, then a short hook back at its end, as a hand would draw it (a pen stroke is smoothed by Notes at corners, so one-stroke boxes come out bent). Add "color":1..3 or a colour
+     name to pick the shape tool's colour; add "pen":true to draw with the current pen instead. Curves, curved arrows and
      rounded boxes use the pen, one stroke per side / corner.
   {"op":"underline","a":[x,y],"b":[x,y]}               a straight stroke with the current tool (marker: highlight)
   {"op":"text","at":[x,y],"text":"...","width":800}     new text box at that point (Notes' current text style)
@@ -30,6 +32,15 @@ OPS, one JSON object each:
   {"op":"move","from":[x,y],"to":[x,y]}                drag the selection (press inside it)
   {"op":"pan","dx":0,"dy":-600}                        move the canvas with a finger
   {"op":"tap","at":[x,y]} / {"op":"undo"} / {"op":"wait","s":0.5} / {"op":"shot","out":"x.png"}
+
+What else is on the Notes toolbar (screen x at y 154): pencil 470 (HB, two tips), marker 568, eraser 668 (dot / whole
+stroke / lasso erase), lasso 766 (free or rectangle; can limit to images, text boxes, handwriting, attachments; after a
+selection a menu above it offers cut, copy, delete, resize, colour, convert, share), text 866 (size, B, I, U, colour,
+paragraph on the right of the toolbar), shape 966, image 1064 (camera, picture, scan), stickers 1164, laser pointer 1292,
+stylus-only switch 1390 (on: fingers pan the canvas), attachment 1490, timer 1590, paper / template 1688.
+Never tap: the eraser panel's 清空笔划 (clears every stroke), the template panel's ✓ (changes the paper), the two AI
+buttons at 1790 and 1886 (they send the note to a cloud service). A second tap on the current tool opens its panel;
+Back (key 2) closes it.
 """
 import json, math, os, secrets, socket, subprocess, sys, time
 
@@ -43,6 +54,10 @@ TOKEN_FILE = os.path.join(STATE, 'token')
 TOOLS = {'pen': 370, 'pencil': 470, 'marker': 568, 'eraser': 668, 'lasso': 766, 'text': 866, 'shape': 966}
 TOOLBAR_Y = 154
 COLORS = {1: 2310, 2: 2410, 3: 2508}
+# each tool's settings panel: where its colour wheel sits; five colour dots follow it, 67 px apart
+PANEL_DOTS = {'pen': (236, 1189), 'pencil': (335, 1166), 'marker': (435, 1058), 'shape': (831, 831)}
+NAMED = {'black': (20, 20, 20), 'red': (229, 64, 45), 'blue': (31, 96, 224), 'green': (107, 182, 100),
+         'yellow': (240, 205, 30), 'purple': (184, 18, 224), 'pink': (218, 131, 182), 'cyan': (70, 178, 227)}
 UNDO = (144, 154)
 KEY_CTRL, KEY_V = 2072, 2038
 
@@ -162,7 +177,9 @@ class Pen:
         prev = self.cur
         if self.cur != 'shape':
             self.tool('shape')
-        if color:
+        if isinstance(color, str):
+            self.color_named(color)
+        elif color:
             self.color(color)
         return prev
 
@@ -177,6 +194,29 @@ class Pen:
 
     def color(self, n):
         self.tap(COLORS[n], TOOLBAR_Y, 0.5)
+
+    def color_named(self, want):
+        """Pick the colour dot in the current tool's panel nearest to `want` (a name or '#rrggbb')."""
+        if self.cur not in PANEL_DOTS:
+            raise PenError('pick a pen, pencil, marker or shape tool before a named colour')
+        rgb = NAMED.get(want) or tuple(int(want.lstrip('#')[i:i + 2], 16) for i in (0, 2, 4))
+        self.tap(TOOLS[self.cur], TOOLBAR_Y, 1.0)            # second tap opens the panel
+        img = grab()
+        x0, y = PANEL_DOTS[self.cur]
+        if max(img.getpixel((x0 - 80, y))) > 120:            # the panel's dark background is not there
+            raise PenError('the %s panel did not open' % self.cur)
+        best = None
+        for i in range(5):
+            x = x0 + 72 + 67 * i
+            px = [img.getpixel((x + dx, y + dy)) for dx in (-3, 0, 3) for dy in (-3, 0, 3)]
+            c = tuple(sorted(q[k] for q in px)[4] for k in range(3))
+            d = sum((a - b) ** 2 for a, b in zip(c, rgb))
+            if best is None or d < best[0]:
+                best = (d, x, c)
+        self.tap(best[1], y, 0.6)
+        self.keys(2)                                           # Back closes the panel
+        time.sleep(0.6)
+        return best[2]
 
     def undo(self):
         self.tap(*UNDO, wait=0.4)
@@ -199,8 +239,10 @@ class Pen:
             self.stroke(smooth(path) if via else path, **kw)
             for h in heads:
                 self.stroke(h, **kw)
-        else:   # the shape tool joins a line and two short strokes at its end into one exact arrow
-            self._shape([[a, b]] + heads, color)
+        else:   # shape tool: the line and a short hook back at its end, in one stroke, becomes an exact arrow
+            t = ang + math.pi - math.radians(45)
+            hook = (b[0] + 60 * math.cos(t), b[1] + 60 * math.sin(t))
+            self._shape([[a, b, hook]], color)
 
     def rect(self, a, b, r=0, pen=False, color=None, **kw):
         x0, y0 = min(a[0], b[0]), min(a[1], b[1])
@@ -270,7 +312,9 @@ class Pen:
         for o in ops:
             k = o['op']
             if k == 'tool': self.tool(o['name'])
-            elif k == 'color': self.color(o['n'])
+            elif k == 'color':
+                if 'name' in o: self.color_named(o['name'])
+                else: self.color(o['n'])
             elif k == 'stroke': self.stroke(o['pts'], **_style(o))
             elif k == 'curve': self.stroke(smooth(o['pts']), **_style(o))
             elif k == 'line': self.line(o['a'], o['b'], **_shape_style(o))
@@ -325,6 +369,16 @@ def smooth(pts, per=12):
                                     + (-p0[k] + 3 * p1[k] - 3 * p2[k] + p3[k]) * t ** 3) for k in (0, 1)))
     out.append(tuple(pts[-1]))
     return out
+
+
+def grab():
+    """The screen as a PIL image (lossless)."""
+    from PIL import Image
+    sh('uitest screenCap -p /data/local/tmp/notepen.png')
+    tmp = os.path.join(STATE, 'grab.png')
+    os.makedirs(STATE, exist_ok=True)
+    hdc('file', 'recv', '/data/local/tmp/notepen.png', tmp)
+    return Image.open(tmp).convert('RGB')
 
 
 def shot(out='shot.png'):
