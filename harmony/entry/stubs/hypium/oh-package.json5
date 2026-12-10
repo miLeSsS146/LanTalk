@@ -1,0 +1,8 @@
+{
+  "name": "@ohos/hypium",
+  "version": "0.0.0-stub",
+  "description": "Stand-in so the generated test scaffolding compiles without the real test framework. LanTalk's pen server does not run tests.",
+  "main": "index.ets",
+  "license": "Apache-2.0",
+  "dependencies": {}
+}

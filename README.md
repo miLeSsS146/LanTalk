@@ -133,6 +133,7 @@ Tablets on HarmonyOS NEXT can't run Android apps, so there is a native LanTalk a
 - **Joining**: on any PC, Settings → Tablets → Connect a tablet shows a QR code (valid 5 minutes, works once). Scan it in the app, click Allow on the PC, and the pairing code goes to the tablet over an encrypted channel. Knowing the PC's address is not enough to get in.
 - **Using it**: the channels and every PC, photos, files, the camera; received files open in the tablet's apps or are saved to Files; Share → LanTalk from the gallery or any app; text and pictures copied on a PC go onto the tablet's clipboard by themselves (a switch in settings), and text copied on the tablet goes to the PCs' clipboards with one tap. As a floating window it takes a one-column layout, so it sits beside Notes.
 - **In the background**: an open floating window stays online. In another app or folded to the screen edge it stays online for about ten minutes, then HarmonyOS lets it rest and the PCs show it offline. What they send waits there and arrives when LanTalk is back in front, and whatever a PC copied in the last 10 minutes shows up at once.
+- **Drawing in Huawei Notes from a PC** (for developers, and for an AI assistant working with you): `harmony/pen.cmd` installs a small extra module into the app, and `python harmony/notepen.py` then writes in whatever note is open, as if with a stylus: lines, arrows, boxes, curves, highlighter, text boxes, lasso and move. It needs the tablet in developer mode with wireless debugging on and connected with hdc. The module runs only when started from the PC with `aa test`, listens on the tablet's own 127.0.0.1, and every command must carry a random token chosen by the PC at start.
 - **Installing**: the app is not in the app store yet. Build it with DevEco Studio and sign it with a debug certificate you request from Huawei. Without a verified developer account ("Quick Experience") the certificate lasts 14 days. Steps in the user guide, [使用说明](使用说明.md#华为平板鸿蒙) (Chinese).
 
 ## Security
@@ -173,7 +174,7 @@ Found a security problem? Please use Security → Report a vulnerability on GitH
 - What another PC copied pastes only while that PC is on; a picture or file whose PC has gone to sleep can't be pasted. Pasting big files waits until they are here (about 15 s a GB on a wired network).
 - `lt update` doesn't interrupt running work unless told to, checks that the new build runs, and goes back to the old one if it doesn't come up. Old versions stay in the folder as `*.old-*.exe`.
 - The default data folder is `D:\LanTalk`.
-- A tablet receives only while LanTalk is in front; it can't control a PC or be controlled; files copied on a PC can't be fetched onto it, send them from the PC instead.
+- A tablet receives only while LanTalk is in front; it can't control a PC or be controlled (except drawing in Notes over hdc, above); files copied on a PC can't be fetched onto it, send them from the PC instead.
 
 ## Code
 
