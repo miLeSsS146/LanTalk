@@ -20,7 +20,11 @@ OPS, one JSON object each:
   {"op":"arrow","a":[x,y],"b":[x,y],"head":40}           also with "via":[[x,y],...] for a bent / curved arrow
   {"op":"rect","a":[x,y],"b":[x,y],"r":0}                r = corner radius
   {"op":"ellipse","c":[x,y],"rx":100,"ry":60}
-  {"op":"underline","a":[x,y],"b":[x,y]}               same as line; use with the marker tool for highlighting
+     line, straight arrow, square rect and ellipse are drawn with Notes' shape tool, which turns them into exact
+     shapes (a pen stroke is smoothed by Notes at corners, so one-stroke boxes come out bent). Add "color":1..3 to
+     pick the shape tool's colour; add "pen":true to draw with the current pen instead. Curves, curved arrows and
+     rounded boxes use the pen, one stroke per side / corner.
+  {"op":"underline","a":[x,y],"b":[x,y]}               a straight stroke with the current tool (marker: highlight)
   {"op":"text","at":[x,y],"text":"...","width":800}     new text box at that point (Notes' current text style)
   {"op":"lasso","pts":[[x,y],...]} / {"op":"lassorect","a":[x,y],"b":[x,y]}   select (picks the lasso tool)
   {"op":"move","from":[x,y],"to":[x,y]}                drag the selection (press inside it)
@@ -59,6 +63,7 @@ class PenError(Exception):
 
 class Pen:
     def __init__(self):
+        self.cur = None        # the Notes tool last picked through this object
         self.sock = None
         self.f = None
         self.token = None
@@ -151,6 +156,24 @@ class Pen:
     # ---- Notes ----------------------------------------------------------------------------------------------
     def tool(self, name):
         self.tap(TOOLS[name], TOOLBAR_Y, 0.6)
+        self.cur = name
+
+    def _shape_tool(self, color=None):
+        prev = self.cur
+        if self.cur != 'shape':
+            self.tool('shape')
+        if color:
+            self.color(color)
+        return prev
+
+    def _shape(self, strokes, color=None):
+        """Draw with the shape tool (Notes makes each stroke an exact line / box / ellipse), then go back."""
+        prev = self._shape_tool(color)
+        for s in strokes:
+            self.stroke(s)
+            time.sleep(0.5)
+        if prev and prev != 'shape':
+            self.tool(prev)
 
     def color(self, n):
         self.tap(COLORS[n], TOOLBAR_Y, 0.5)
@@ -158,36 +181,51 @@ class Pen:
     def undo(self):
         self.tap(*UNDO, wait=0.4)
 
-    def line(self, a, b, **kw):
-        self.stroke([a, b], **kw)
+    def line(self, a, b, pen=False, color=None, **kw):
+        if pen:
+            self.stroke([a, b], **kw)
+        else:
+            self._shape([[a, b]], color)
 
-    def arrow(self, a, b, head=40, via=None, **kw):
+    def arrow(self, a, b, head=40, via=None, pen=False, color=None, **kw):
         path = [a] + (via or []) + [b]
-        self.stroke(smooth(path) if via and len(path) > 2 else path, **kw)
         px, py = path[-2]
         ang = math.atan2(b[1] - py, b[0] - px)
+        heads = []
         for s in (1, -1):
             t = ang + math.pi - s * math.radians(28)
-            self.stroke([(b[0] + head * math.cos(t), b[1] + head * math.sin(t)), b], **kw)
+            heads.append([(b[0] + head * math.cos(t), b[1] + head * math.sin(t)), b])
+        if via or pen:
+            self.stroke(smooth(path) if via else path, **kw)
+            for h in heads:
+                self.stroke(h, **kw)
+        else:   # the shape tool joins a line and two short strokes at its end into one exact arrow
+            self._shape([[a, b]] + heads, color)
 
-    def rect(self, a, b, r=0, **kw):
+    def rect(self, a, b, r=0, pen=False, color=None, **kw):
         x0, y0 = min(a[0], b[0]), min(a[1], b[1])
         x1, y1 = max(a[0], b[0]), max(a[1], b[1])
         r = min(r, (x1 - x0) / 2, (y1 - y0) / 2)
-        if r <= 0:
-            self.stroke([(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)], **kw)
+        if r <= 0 and not pen:
+            self._shape([[(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)]], color)
             return
-        pts = []
-        for cx, cy, a0 in ((x1 - r, y0 + r, -90), (x1 - r, y1 - r, 0), (x0 + r, y1 - r, 90), (x0 + r, y0 + r, 180)):
-            for i in range(7):
-                t = math.radians(a0 + 15 * i)
-                pts.append((cx + r * math.cos(t), cy + r * math.sin(t)))
-        self.stroke(pts + [pts[0]], **kw)
+        # with the pen: each side and each corner its own stroke, so nothing gets rounded off or bent
+        sides = [[(x0 + r, y0), (x1 - r, y0)], [(x1, y0 + r), (x1, y1 - r)],
+                 [(x1 - r, y1), (x0 + r, y1)], [(x0, y1 - r), (x0, y0 + r)]]
+        for sd in sides:
+            self.stroke(sd, **kw)
+        if r > 0:
+            for cx, cy, a0 in ((x1 - r, y0 + r, -90), (x1 - r, y1 - r, 0), (x0 + r, y1 - r, 90), (x0 + r, y0 + r, 180)):
+                self.stroke([(cx + r * math.cos(math.radians(a0 + 5 * i)), cy + r * math.sin(math.radians(a0 + 5 * i)))
+                             for i in range(19)], **kw)
 
-    def ellipse(self, c, rx, ry, **kw):
+    def ellipse(self, c, rx, ry, pen=False, color=None, **kw):
         n = max(24, int((rx + ry) / 6))
-        self.stroke([(c[0] + rx * math.cos(2 * math.pi * i / n), c[1] + ry * math.sin(2 * math.pi * i / n))
-                     for i in range(n + 1)], **kw)
+        pts = [(c[0] + rx * math.cos(2 * math.pi * i / n), c[1] + ry * math.sin(2 * math.pi * i / n)) for i in range(n + 1)]
+        if pen:
+            self.stroke(pts, **kw)
+        else:
+            self._shape([pts], color)
 
     def lasso(self, pts):
         self.tool('lasso')
@@ -235,10 +273,11 @@ class Pen:
             elif k == 'color': self.color(o['n'])
             elif k == 'stroke': self.stroke(o['pts'], **_style(o))
             elif k == 'curve': self.stroke(smooth(o['pts']), **_style(o))
-            elif k in ('line', 'underline'): self.line(o['a'], o['b'], **_style(o))
-            elif k == 'arrow': self.arrow(o['a'], o['b'], head=o.get('head', 40), via=o.get('via'), **_style(o))
-            elif k == 'rect': self.rect(o['a'], o['b'], r=o.get('r', 0), **_style(o))
-            elif k == 'ellipse': self.ellipse(o['c'], o['rx'], o['ry'], **_style(o))
+            elif k == 'line': self.line(o['a'], o['b'], **_shape_style(o))
+            elif k == 'underline': self.line(o['a'], o['b'], pen=True, **_style(o))
+            elif k == 'arrow': self.arrow(o['a'], o['b'], head=o.get('head', 40), via=o.get('via'), **_shape_style(o))
+            elif k == 'rect': self.rect(o['a'], o['b'], r=o.get('r', 0), **_shape_style(o))
+            elif k == 'ellipse': self.ellipse(o['c'], o['rx'], o['ry'], **_shape_style(o))
             elif k == 'text': self.text(o['at'], o['text'], o.get('width'))
             elif k == 'lasso': self.lasso(o['pts'])
             elif k == 'lassorect': self.lassorect(o['a'], o['b'])
@@ -255,6 +294,13 @@ def _style(o):
     kw = {}
     if 'speed' in o: kw['speed'] = o['speed']
     if 'pressure' in o: kw['pressure'] = o['pressure']
+    return kw
+
+
+def _shape_style(o):
+    kw = _style(o)
+    if o.get('pen'): kw['pen'] = True
+    if 'color' in o: kw['color'] = o['color']
     return kw
 
 

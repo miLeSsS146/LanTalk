@@ -34,7 +34,20 @@ export default class PenRunner implements TestRunner {
       delegator.finishTest('pen server needs -s token <at least 16 characters>', 1);
       return;
     }
-    const driver = Driver.create();
+    // The uitest daemon quits when it has been idle a while; then Driver.create() gives null. Start it again.
+    let driver: Driver | null = null;
+    const getDriver = async (): Promise<Driver> => {
+      if (driver !== null) return driver;
+      let d: Driver | null = Driver.create();
+      if (d === null) {
+        try { await delegator.executeShellCommand('uitest start-daemon default', 5); } catch (e) { }
+        await new Promise<void>((r) => setTimeout(r, 1000));
+        d = Driver.create();
+      }
+      if (d === null) throw new Error('uitest daemon not running');
+      driver = d;
+      return d;
+    };
     const server = socket.constructTCPSocketServerInstance();
     let busy: Promise<void> = Promise.resolve();
     const dec = new util.TextDecoder('utf-8');
@@ -42,34 +55,46 @@ export default class PenRunner implements TestRunner {
 
     const run = async (c: Cmd): Promise<string> => {
       if (c.token !== token) return 'err bad token';
-      const speed = c.speed ?? 4000;
       if (c.op === 'ping') return 'ok pen';
+      if (c.op === 'quit') { delegator.finishTest('pen server stopped', 0); return 'ok'; }
       if (c.op === 'clip') {
         await pasteboard.getSystemPasteboard().setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, c.text ?? ''));
         return 'ok';
       }
+      try {
+        await run2(c);
+      } catch (e) {
+        driver = null;   // maybe the uitest daemon went away: reconnect once and try again
+        await run2(c);
+      }
+      return 'ok';
+    };
+
+    const run2 = async (c: Cmd): Promise<void> => {
+      const speed = c.speed ?? 4000;
+      const driver = await getDriver();
+      if (PointerMatrix.create(1, 2) === null) throw new Error('uitest connection lost');
       if (c.op === 'keys') {
         const k = c.keys ?? [];
         if (k.length === 1) await driver.triggerKey(k[0]);
         else if (k.length === 2) await driver.triggerCombineKeys(k[0], k[1]);
         else if (k.length === 3) await driver.triggerCombineKeys(k[0], k[1], k[2]);
-        else return 'err keys takes 1 to 3 key codes';
-        return 'ok';
+        else throw new Error('keys takes 1 to 3 key codes');
+        return;
       }
-      if (c.op === 'quit') { delegator.finishTest('pen server stopped', 0); return 'ok'; }
-      if (c.op === 'click') { await driver.click(c.x ?? 0, c.y ?? 0); return 'ok'; }
-      if (c.op === 'penClick') { await driver.penClick({ x: c.x ?? 0, y: c.y ?? 0 }); return 'ok'; }
+      if (c.op === 'click') { await driver.click(c.x ?? 0, c.y ?? 0); return; }
+      if (c.op === 'penClick') { await driver.penClick({ x: c.x ?? 0, y: c.y ?? 0 }); return; }
       if (c.op === 'pen' || c.op === 'touch') {
         const p = c.pts ?? [];
         const n = Math.floor(p.length / 2);
-        if (n < 2) return 'err need 2 points';
+        if (n < 2) throw new Error('need 2 points');
         const m = PointerMatrix.create(1, n);
         for (let i = 0; i < n; i++) m.setPoint(0, i, { x: Math.round(p[2 * i]), y: Math.round(p[2 * i + 1]) });
         if (c.op === 'pen') await driver.injectPenPointerAction(m, speed, c.pressure ?? 0.6);
         else await driver.injectMultiPointerAction(m, speed);
-        return 'ok';
+        return;
       }
-      return 'err unknown op ' + c.op;
+      throw new Error('unknown op ' + c.op);
     };
 
     server.on('connect', (client: socket.TCPSocketConnection) => {
@@ -86,7 +111,7 @@ export default class PenRunner implements TestRunner {
             let reply = '';
             try { reply = await run(JSON.parse(line) as Cmd); } catch (e) {
               const be = e as BusinessError;
-              reply = 'err ' + be.code + ' ' + be.message;
+              reply = 'err ' + (be.code ?? '') + ' ' + be.message;
             }
             try { await client.send({ data: enc.encodeInto(reply + '\n').buffer as ArrayBuffer }); } catch (e) { }
           });
