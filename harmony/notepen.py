@@ -19,11 +19,18 @@ OPS, one JSON object each:
   {"op":"stroke","pts":[[x,y],...]}      one stroke through the points (straight between them)
   {"op":"curve","pts":[[x,y],...]}       one smooth stroke through the points
   {"op":"line","a":[x,y],"b":[x,y]}
-  {"op":"arrow","a":[x,y],"b":[x,y],"head":40}           also with "via":[[x,y],...] for a bent / curved arrow
+  {"op":"arrow","a":[x,y],"b":[x,y]}                    straight arrow
+  {"op":"arrow","a":[x,y],"b":[x,y],"through":[x,y]}     curved arrow passing through that point
+  {"op":"arc","a":[x,y],"b":[x,y],"through":[x,y]}       curved line, no head
+  {"op":"select","at":[x,y]}             show the handles of a shape drawn earlier (finger tap on its line)
+  {"op":"handle","from":[x,y],"to":[x,y]}  drag the shape handle nearest `from` (an arrow / arc has three:
+                                         start, middle, end; the curve always passes through the middle one)
   {"op":"rect","a":[x,y],"b":[x,y],"r":0}                r = corner radius
   {"op":"ellipse","c":[x,y],"rx":100,"ry":60}
      line, straight arrow, square rect and ellipse are drawn with Notes' shape tool (一笔成形), which turns them into exact
-     shapes; an arrow is one stroke: the line, then a short hook back at its end, as a hand would draw it (a pen stroke is smoothed by Notes at corners, so one-stroke boxes come out bent). Add "color":1..3 or a colour
+     shapes; an arrow is one stroke: the line, then a short hook back at its end, as a hand would draw it. A curved
+     stroke with the hook becomes a curved arrow with three handles; this file then drags the middle one exactly
+     onto `through`. (a pen stroke is smoothed by Notes at corners, so one-stroke boxes come out bent). Add "color":1..3 or a colour
      name to pick the shape tool's colour; add "pen":true to draw with the current pen instead. Curves, curved arrows and
      rounded boxes use the pen, one stroke per side / corner.
   {"op":"underline","a":[x,y],"b":[x,y]}               a straight stroke with the current tool (marker: highlight)
@@ -208,7 +215,9 @@ class Pen:
         best = None
         for i in range(5):
             x = x0 + 72 + 67 * i
-            px = [img.getpixel((x + dx, y + dy)) for dx in (-3, 0, 3) for dy in (-3, 0, 3)]
+            # the outer part of the dot: the selected dot is drawn as a coloured ring around a dark centre
+            px = [img.getpixel((x + dx, y + dy)) for dx, dy in ((17, 0), (-17, 0), (0, 17), (0, -17), (12, 12),
+                                                                 (-12, 12), (12, -12), (-12, -12), (17, 3))]
             c = tuple(sorted(q[k] for q in px)[4] for k in range(3))
             d = sum((a - b) ** 2 for a, b in zip(c, rgb))
             if best is None or d < best[0]:
@@ -227,7 +236,49 @@ class Pen:
         else:
             self._shape([[a, b]], color)
 
-    def arrow(self, a, b, head=40, via=None, pen=False, color=None, **kw):
+    def arc(self, a, b, through, head=False, color=None, **kw):
+        """A curved line or arrow made by the shape tool, then its middle handle dragged exactly onto `through`."""
+        # a quadratic curve whose midpoint is `through`
+        cx, cy = 2 * through[0] - (a[0] + b[0]) / 2, 2 * through[1] - (a[1] + b[1]) / 2
+        pts = [((1 - t) ** 2 * a[0] + 2 * (1 - t) * t * cx + t * t * b[0],
+                (1 - t) ** 2 * a[1] + 2 * (1 - t) * t * cy + t * t * b[1]) for t in [i / 40 for i in range(41)]]
+        if head:
+            px, py = pts[-4]
+            ang = math.atan2(b[1] - py, b[0] - px) + math.pi - math.radians(45)
+            pts.append((b[0] + 60 * math.cos(ang), b[1] + 60 * math.sin(ang)))
+        prev = self._shape_tool(color)
+        self.stroke(pts, **kw)
+        time.sleep(0.8)
+        hs = handles()
+        if len(hs) == 3:
+            mid = min(hs, key=lambda h: math.hypot(h[0] - through[0], h[1] - through[1]))
+            if math.hypot(mid[0] - through[0], mid[1] - through[1]) > 4:
+                self.drag(mid, through)
+        if prev and prev != 'shape':
+            self.tool(prev)
+
+    def drag(self, frm, to):
+        """Finger drag with a short hold first (moves a handle or a selection, not the canvas)."""
+        self.finger([frm] * 6 + [(frm[0] + (to[0] - frm[0]) * i / 30, frm[1] + (to[1] - frm[1]) * i / 30)
+                                 for i in range(1, 31)] + [to] * 3, speed=800)
+        time.sleep(0.8)
+
+    def handle(self, frm, to):
+        hs = handles()
+        if not hs:
+            raise PenError('no shape handles on screen: draw or select a shape first')
+        h = min(hs, key=lambda q: math.hypot(q[0] - frm[0], q[1] - frm[1]))
+        self.drag(h, to)
+
+    def select(self, at):
+        if self.cur != 'shape':
+            self.tool('shape')
+        self.tap(at[0], at[1], 0.8)
+
+    def arrow(self, a, b, head=40, via=None, pen=False, color=None, through=None, **kw):
+        if through is not None and not pen:
+            self.arc(a, b, through, head=True, color=color, **kw)
+            return
         path = [a] + (via or []) + [b]
         px, py = path[-2]
         ang = math.atan2(b[1] - py, b[0] - px)
@@ -319,7 +370,11 @@ class Pen:
             elif k == 'curve': self.stroke(smooth(o['pts']), **_style(o))
             elif k == 'line': self.line(o['a'], o['b'], **_shape_style(o))
             elif k == 'underline': self.line(o['a'], o['b'], pen=True, **_style(o))
-            elif k == 'arrow': self.arrow(o['a'], o['b'], head=o.get('head', 40), via=o.get('via'), **_shape_style(o))
+            elif k == 'arrow': self.arrow(o['a'], o['b'], head=o.get('head', 40), via=o.get('via'),
+                                          through=o.get('through'), **_shape_style(o))
+            elif k == 'arc': self.arc(o['a'], o['b'], o['through'], color=o.get('color'), **_style(o))
+            elif k == 'select': self.select(o['at'])
+            elif k == 'handle': self.handle(o['from'], o['to'])
             elif k == 'rect': self.rect(o['a'], o['b'], r=o.get('r', 0), **_shape_style(o))
             elif k == 'ellipse': self.ellipse(o['c'], o['rx'], o['ry'], **_shape_style(o))
             elif k == 'text': self.text(o['at'], o['text'], o.get('width'))
@@ -379,6 +434,29 @@ def grab():
     os.makedirs(STATE, exist_ok=True)
     hdc('file', 'recv', '/data/local/tmp/notepen.png', tmp)
     return Image.open(tmp).convert('RGB')
+
+
+def handles(img=None):
+    """Centres of the blue shape handles (small rings) on screen."""
+    img = img or grab()
+    w, h = img.size
+    px = img.load()
+    hits = [(x, y) for y in range(110, h, 3) for x in range(0, w, 3)
+            if px[x, y][2] > 200 and px[x, y][0] < 120 and 90 < px[x, y][1] < 200]
+    groups = []
+    for x, y in hits:
+        for g in groups:
+            if abs(g[0] / g[2] - x) < 30 and abs(g[1] / g[2] - y) < 30:
+                g[0] += x; g[1] += y; g[2] += 1
+                break
+        else:
+            groups.append([x, y, 1])
+    out = []
+    for gx, gy, n in groups:
+        cx, cy = int(gx / n), int(gy / n)
+        if n >= 4 and min(px[cx, cy]) > 225:       # a ring: white inside (a blue line is not)
+            out.append((gx / n, gy / n))
+    return out
 
 
 def shot(out='shot.png'):
