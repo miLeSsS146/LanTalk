@@ -72,6 +72,8 @@ struct Index {
 
   aboutToAppear(): void {
     this.node.onChange(this.listener);
+    // a note a PC made (.hinote) goes straight into Huawei Notes, which imports it as a new note
+    this.node.onFileReceived = (m: ChatMsg): void => { if (/\.hinote$/i.test(m.text)) this.open(m); };
     if (this.node.cfg.name.length > 0) this.joinName = this.node.cfg.name;
     if (this.joinPayload.length > 0) setTimeout((): void => { this.onJoinPayload(); }, 300);
     this.refresh();
@@ -212,6 +214,9 @@ struct Index {
   }
   open(m: ChatMsg): void {
     const w: Want = { action: 'ohos.want.action.viewData', uri: fileUri.getUriFromPath(m.path), type: mimeOf(m.text), flags: wantConstant.Flags.FLAG_AUTH_READ_URI_PERMISSION };
+    if (/\.hinote$/i.test(m.text)) {  // the system does not offer Notes for these by type: ask it by name
+      w.bundleName = 'com.huawei.hmos.hinote'; w.abilityName = 'HiNotePcMainAbility'; w.type = 'openharmony.hinote';
+    }
     this.ctx.startAbility(w).catch(() => { this.toast('平板上没有能打开这种文件的应用'); });
   }
   saveOut(m: ChatMsg): void {

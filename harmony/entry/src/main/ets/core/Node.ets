@@ -85,6 +85,7 @@ export class Node {
   private running = false;
   private listeners: (() => void)[] = [];
   clip: ClipNote | null = null;
+  onFileReceived: ((m: ChatMsg) => void) | null = null;  // the page opens notes sent from a PC in Huawei Notes
   wokeAt: number = 0;          // when the app last came to the front; the PCs answer within a second or two
   lastError: string = '';
 
@@ -584,6 +585,7 @@ export class Node {
       m.path = final; m.state = 'ok'; m.done = m.size;
       this.append(m); this.changed();
       await reply(true, '');
+      if (!folder && this.onFileReceived !== null) { try { this.onFileReceived(m); } catch (e) { } }
     } catch (e) {
       m.state = 'fail'; m.error = '传输中断：' + ((e as Error).message ?? String(e));
       this.append(m); this.changed();
