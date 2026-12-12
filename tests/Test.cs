@@ -163,6 +163,7 @@ static partial class Test {
         DeviceTests(A, B, code);
         SideTests(code);
         ClipTests(A, B);
+        DragTests();
         TabletTests(code);
 
         // offline queue, restart

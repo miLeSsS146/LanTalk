@@ -149,6 +149,8 @@ public class ChatView : Control {
                 if (pr.Width > 1) Theme.Fill(g, pr, pr.Height, Theme.Clay, Color.Empty);
             }
         }
+        Item dr = Dragging == null ? null : items.Find(delegate (Item x) { return x.M == Dragging; });
+        if (dr != null) { Rectangle b = dr.Bubble; b.Offset(0, -off); Theme.Fill(g, Rectangle.Inflate(b, 1, 1), Theme.S(24), Color.FromArgb(150, Theme.Back), Color.Empty); } // left behind, faded
         if (items.Count == 0) {
             TextFormatFlags mid = TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter;
             int c = ClientSize.Height / 2;
@@ -212,12 +214,79 @@ public class ChatView : Control {
         Focus();
         Item it = Hit(e.Location);
         string id = it == null || e.Button != MouseButtons.Left ? null : ButtonAt(it, e.Location);
+        pressed = e.Button == MouseButtons.Left && id == null ? it : null; pressAt = e.Location;
         if (id != null) { if (ButtonPressed != null) ButtonPressed(it.M, id); return; }
         if (it != null && e.Button == MouseButtons.Right && MenuRequested != null) MenuRequested(it.M, e.Location);
+    }
+    protected override void OnMouseUp(MouseEventArgs e) { pressed = null; base.OnMouseUp(e); }
+
+    // Dragging a message out: its text, or the file or picture, goes to the program it is dropped on.
+    Item pressed; Point pressAt;
+    public ChatMsg Dragging; // while a message is being dragged out of here
+    readonly ToolTip dragTip = new ToolTip();
+    void StartDrag(Item it, Point at) {
+        DragOut.Kind k = DragOut.What(it.M, it.Mine, DragOut.Exists);
+        if (k == DragOut.Kind.Busy || k == DragOut.Kind.Gone) {
+            dragTip.Show(k == DragOut.Kind.Busy ? Lang.T("还在传，传完才能拖", "Still arriving, drag it when it's done") : Lang.T("文件已经不在了，拖不出去", "The file is gone, nothing to drag"), this, at.X + Theme.S(14), at.Y + Theme.S(18), 2200);
+            return;
+        }
+        if (k == DragOut.Kind.None) return;
+        object data;
+        try { data = DragOut.Data(k == DragOut.Kind.Text ? it.M.Text : null, k == DragOut.Kind.File ? it.M.Path : null); } catch (Exception) { return; }
+        using (Bitmap g = Ghost(it.M, it.Thumb)) {
+            Rectangle b = it.Bubble; b.Offset(0, bar.Visible ? -bar.Value : 0);
+            Point o = new Point(Math.Max(0, Math.Min(g.Width - 1, (at.X - b.X) * g.Width / Math.Max(1, b.Width))), Math.Max(0, Math.Min(g.Height - 1, (at.Y - b.Y) * g.Height / Math.Max(1, b.Height))));
+            DragOut.SetImage(data, g, o);
+        }
+        Dragging = it.M; DragOut.Current = data; Invalidate(); Update();
+        try { DoDragDrop(data, DragDropEffects.Copy); } catch (Exception) { }
+        finally { Dragging = null; DragOut.Current = null; Invalidate(); }
+    }
+    // What follows the mouse: a small white card, see the design "拖出消息".
+    internal Bitmap Ghost(ChatMsg m, Image thumb) {
+        int pad = Theme.S(12), r = Theme.S(20);
+        Size s; string text = m.Kind == "text" ? m.Text ?? "" : null;
+        Font f = Theme.Body;
+        TextFormatFlags wrap = Flags | TextFormatFlags.EndEllipsis;
+        if (thumb != null) { double k = Math.Min(1.0, Math.Min(Theme.S(180) / (double)thumb.Width, Theme.S(130) / (double)thumb.Height)); s = new Size(Math.Max(1, (int)(thumb.Width * k)) + 2 * Theme.S(5), Math.Max(1, (int)(thumb.Height * k)) + 2 * Theme.S(5)); }
+        else if (text != null) { Size t = Theme.Measure(text, f, new Size(Theme.S(220) - 2 * pad, int.MaxValue), Flags); int line = TextRenderer.MeasureText("Ag", f, new Size(int.MaxValue, int.MaxValue), OneLine).Height; s = new Size(Math.Max(t.Width, Theme.S(40)) + 2 * pad, Math.Min(t.Height, 3 * line) + 2 * Theme.S(9)); }
+        else s = new Size(Theme.S(220), Theme.S(54));
+        using (Bitmap face = new Bitmap(s.Width, s.Height)) {
+            using (Graphics g = Graphics.FromImage(face)) {
+                g.Clear(Theme.Card);
+                Rectangle inner = new Rectangle(pad, Theme.S(9), s.Width - 2 * pad, s.Height - 2 * Theme.S(9));
+                if (thumb != null) { g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic; g.DrawImage(thumb, new Rectangle(Theme.S(5), Theme.S(5), s.Width - 2 * Theme.S(5), s.Height - 2 * Theme.S(5))); }
+                else if (text != null) TextRenderer.DrawText(g, text, f, inner, Theme.Text, wrap);
+                else {
+                    g.SmoothingMode = SmoothingMode.AntiAlias;
+                    int tile = Theme.S(34); Rectangle tr = new Rectangle(pad, (s.Height - tile) / 2, tile, tile);
+                    Theme.Fill(g, tr, Theme.S(14), Theme.Line, Color.Empty);
+                    TextRenderer.DrawText(g, "", Theme.GlyphBig, tr, Theme.Soft, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                    int tx = tr.Right + Theme.S(10), tw = s.Width - pad - tx;
+                    TextFormatFlags one = OneLine | TextFormatFlags.EndEllipsis;
+                    TextRenderer.DrawText(g, m.Text ?? "", Theme.Bold, new Rectangle(tx, tr.Y - Theme.S(1), tw, Theme.S(20)), Theme.Text, one);
+                    TextRenderer.DrawText(g, Util.SizeText(m.Size), Theme.Small, new Rectangle(tx, tr.Y + Theme.S(19), tw, Theme.S(18)), Theme.Dim, one);
+                }
+            }
+            // GDI text leaves no alpha, so the card is cut out of an opaque face and made a little see-through
+            Bitmap o = new Bitmap(s.Width, s.Height, PixelFormat.Format32bppArgb);
+            using (Graphics g = Graphics.FromImage(o)) using (ImageAttributes a = new ImageAttributes()) {
+                ColorMatrix cm = new ColorMatrix(); cm.Matrix33 = 0.88f; a.SetColorMatrix(cm);
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                Rectangle all = new Rectangle(0, 0, s.Width - 1, s.Height - 1);
+                using (TextureBrush tb = new TextureBrush(face, new Rectangle(0, 0, s.Width, s.Height), a)) using (GraphicsPath p = Theme.Round(all, r)) g.FillPath(tb, p);
+                using (Pen pen = new Pen(Color.FromArgb(225, 0xC9, 0xC4, 0xB5))) using (GraphicsPath p = Theme.Round(all, r)) g.DrawPath(pen, p);
+            }
+            return o;
+        }
     }
     protected override void OnMouseDoubleClick(MouseEventArgs e) { Item it = Hit(e.Location); if (it != null && (it.M.Kind == "file" || it.M.Op == "shot" && it.M.Path != null) && OpenRequested != null) OpenRequested(it.M); }
     string ButtonAt(Item it, Point p) { p.Y += bar.Visible ? bar.Value : 0; foreach (KeyValuePair<string, Rectangle> k in it.Buttons) if (k.Value.Contains(p)) return k.Key; return null; }
     protected override void OnMouseMove(MouseEventArgs e) {
+        if (pressed != null && (e.Button & MouseButtons.Left) != 0) {
+            Size ds = SystemInformation.DragSize;
+            if (!new Rectangle(pressAt.X - ds.Width / 2, pressAt.Y - ds.Height / 2, ds.Width, ds.Height).Contains(e.Location)) { Item p = pressed; pressed = null; StartDrag(p, e.Location); return; }
+        } else pressed = null;
         Item it = Hit(e.Location);
         string id = it == null ? null : ButtonAt(it, e.Location);
         if (id != hot || id != null && it.M != hotItem) { hot = id; hotItem = id == null ? null : it.M; Invalidate(); }
@@ -336,8 +405,11 @@ public class MainForm : Form {
 
         foreach (Control c in new Control[] { this, view, input, list }) {
             c.AllowDrop = true;
-            c.DragEnter += delegate (object s, DragEventArgs e) { e.Effect = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None; };
-            c.DragDrop += delegate (object s, DragEventArgs e) { string[] f = e.Data.GetData(DataFormats.FileDrop) as string[]; if (f != null) SendPaths(f); };
+            Control me = c;
+            c.DragEnter += delegate (object s, DragEventArgs e) { e.Effect = view.Dragging == null && e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None; DragOut.Enter(me, e); }; // a message dragged out of here doesn't come back in
+            c.DragOver += delegate (object s, DragEventArgs e) { e.Effect = view.Dragging == null && e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None; DragOut.Over(e); };
+            c.DragLeave += delegate { DragOut.Leave(); };
+            c.DragDrop += delegate (object s, DragEventArgs e) { DragOut.Drop(e); if (view.Dragging != null) return; string[] f = e.Data.GetData(DataFormats.FileDrop) as string[]; if (f != null) SendPaths(f); };
         }
 
         tray.Icon = Theme.AppIcon(SystemInformation.SmallIconSize); tray.Text = Util.Cut("LanTalk · " + n.Cfg.Name, 60);

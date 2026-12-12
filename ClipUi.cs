@@ -279,13 +279,13 @@ public class ClipData : ComTypes.IDataObject {
             }
         }
     }
-    static byte[] DropFiles(string[] paths) {
+    internal static byte[] DropFiles(string[] paths) {
         byte[] names = Encoding.Unicode.GetBytes(string.Join("\0", paths) + "\0\0"), o = new byte[20 + names.Length];
         BitConverter.GetBytes(20).CopyTo(o, 0); BitConverter.GetBytes(1).CopyTo(o, 16); // offset of the names; wide
         names.CopyTo(o, 20);
         return o;
     }
-    static ComTypes.STGMEDIUM Global(byte[] b) {
+    internal static ComTypes.STGMEDIUM Global(byte[] b) {
         IntPtr h = GlobalAlloc(0x0042, new UIntPtr((uint)Math.Max(b.Length, 1))); // moveable, zeroed
         if (h == IntPtr.Zero) throw new OutOfMemoryException();
         IntPtr p = GlobalLock(h);
